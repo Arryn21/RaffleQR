@@ -53,7 +53,7 @@ button:disabled{opacity:.5;cursor:not-allowed}
 .primary:hover{filter:brightness(1.05);border-color:var(--accent)}
 .big{font-family:var(--display);font-size:1.15rem;padding:16px 28px}
 .link{background:none;border:none;padding:4px 6px;color:var(--muted);text-decoration:underline;font-weight:500}
-input[type=text],input[type=url],textarea{font:inherit;width:100%;border:1px solid var(--line);border-radius:10px;padding:11px 12px;background:var(--bg);color:var(--ink)}
+input[type=text],input[type=url],input[type=email],textarea{font:inherit;width:100%;border:1px solid var(--line);border-radius:10px;padding:11px 12px;background:var(--bg);color:var(--ink)}
 textarea{min-height:90px;resize:vertical}
 label.chk{display:flex;gap:8px;align-items:center;color:var(--muted);font-size:.92rem}
 .small{font-size:.85rem;color:var(--muted)}
@@ -110,6 +110,13 @@ input[type=range]{width:100%;accent-color:var(--accent)}
 :root[data-theme="dark"] .heart{color:#ff4d7d}
 @media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .heart{color:#ff4d7d}}
 @media (max-width:520px){.logo{height:44px}}
+.prize{color:var(--muted);font-size:.9rem}
+.claimed{color:var(--good);border-color:var(--good)}
+.won-box{background:var(--accent-soft);border:2px solid var(--accent);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:8px}
+.win-head{font-family:var(--display);font-weight:800;font-size:1.2rem;color:var(--accent)}
+.my-prizes{margin:0;padding-left:20px}
+.claim-code{font-family:var(--mono);font-size:1.5rem;letter-spacing:.08em}
+a.btnlink{display:block;text-align:center;text-decoration:none;border-radius:10px;font-weight:600}
 </style>
 </head>
 <body>
@@ -145,6 +152,8 @@ input[type=range]{width:100%;accent-color:var(--accent)}
           <div style="display:flex;flex-direction:column;gap:10px;margin-top:10px">
             <label class="small" for="titleInput">Event name (shown on phones too)</label>
             <input type="text" id="titleInput" maxlength="60" placeholder="Hall Raffle">
+            <label class="small" for="orgEmail">Your email for prize claims (winners' phones get this so they can email you)</label>
+            <input type="email" id="orgEmail" maxlength="80" placeholder="you@example.com" autocomplete="email">
             <div class="row"><button id="saveSettings" class="primary">Save</button><span class="small" id="settingsMsg"></span></div>
             <span class="small">Event logo</span>
             <div class="row">
@@ -171,6 +180,8 @@ input[type=range]{width:100%;accent-color:var(--accent)}
             <div class="stage-tag" id="stageTag">Entries show up here as people join</div>
           </div>
         </div>
+        <label class="small" for="prizeInput">Prize for the next draw (optional)</label>
+        <input type="text" id="prizeInput" maxlength="60" placeholder="$50 gift card">
         <div class="row">
           <button class="primary big" id="drawBtn">Draw a name</button>
         </div>
@@ -195,6 +206,19 @@ input[type=range]{width:100%;accent-color:var(--accent)}
         <div>
           <div class="eyebrow" style="margin-bottom:6px">Winners</div>
           <ol class="winners" id="winners"><li class="small">No draws yet.</li></ol>
+          <div class="row" style="margin-top:10px">
+            <button id="copyWinners">Copy winners</button>
+            <button id="csvWinners">Download CSV</button>
+            <span class="small" id="exportMsg" aria-live="polite"></span>
+          </div>
+          <details style="margin-top:10px">
+            <summary>Check a claim code</summary>
+            <div class="row" style="margin-top:10px">
+              <input type="text" id="claimInput" maxlength="20" placeholder="K7QP-3MXA" autocomplete="off" style="flex:1 1 160px;width:auto">
+              <button id="claimCheck">Check</button>
+            </div>
+            <div class="small" id="claimMsg" aria-live="polite" style="margin-top:6px">Winners get a code on their phone and in their claim email. Type it here to confirm it's really them.</div>
+          </details>
         </div>
       </div>
     </div>
@@ -291,6 +315,14 @@ input[type=range]{width:100%;accent-color:var(--accent)}
           <button class="link" id="editName" style="align-self:start;padding-left:0">Change my name</button>
         </div>
         <div class="err" id="joinErr" hidden></div>
+        <div id="myWins" class="won-box" hidden>
+          <div class="win-head">Claim your prize</div>
+          <ul class="my-prizes" id="myPrizes"></ul>
+          <div class="small">Your claim code</div>
+          <div class="claim-code" id="myCode"></div>
+          <a class="primary big btnlink" id="claimBtn" hidden>Email the organizer</a>
+          <div class="small" id="claimHelp"></div>
+        </div>
         <div id="lastWin" class="notice" hidden></div>
       </div>
     </div>
@@ -457,7 +489,17 @@ window.MusicStore = {
     get(k,d){ try{ const v=localStorage.getItem(k); return v==null?d:JSON.parse(v); }catch(_){ return d; } },
     set(k,v){ try{ localStorage.setItem(k,JSON.stringify(v)); }catch(_){} }
   };
-  function clean(s){ return String(s||"").replace(/[\u0000-\u001f\u007f]/g,"").replace(/\s+/g," ").trim().slice(0,40); }
+  function cleanN(s,n){ return String(s||"").replace(/[\u0000-\u001f\u007f]/g,"").replace(/\s+/g," ").trim().slice(0,n); }
+  function clean(s){ return cleanN(s,40); }
+  function validEmail(e){ return typeof e==="string" && e.length<=80 && /^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$/.test(e); }
+  /* Claim codes: the phone keeps its code and only ever sends a salted hash
+     through the relay, so reading the relay doesn't reveal anyone's code. */
+  function normCode(c){ return String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,""); }
+  function fmtCode(c){ c=normCode(c); return c.slice(0,4)+"-"+c.slice(4); }
+  async function codeHash(topic,code){
+    const b=await crypto.subtle.digest("SHA-256",new TextEncoder().encode("raffleqr:"+topic+":"+normCode(code)));
+    return Array.from(new Uint8Array(b).slice(0,8),x=>x.toString(16).padStart(2,"0")).join("");
+  }
   function rid(n){ const a=new Uint8Array(n); crypto.getRandomValues(a); return Array.from(a,b=>"abcdefghjkmnpqrstuvwxyz23456789"[b%31]).join(""); }
   function randInt(n){ const a=new Uint32Array(1); crypto.getRandomValues(a); return a[0]%n; }
   function validTopic(t){ return /^hallraffle-[a-z0-9]{12,32}$/.test(t||""); }
@@ -503,8 +545,13 @@ window.MusicStore = {
     let title = store.get(K("title"),"Hall Raffle");
     let repeatWins = store.get(K("repeat"),false); // false = each person wins once
     let dedupe = store.get(K("dedupe"),true);      // true = same name counts once
+    let epoch = store.get(K("epoch"),null) || rid(8); // changes when the winner list is cleared
+    let orgEmail = store.get("raffle.orgEmail","");   // kept across raffles on this laptop
     let rolling=false;
-    function save(){ store.set(K("entries"),entries); store.set(K("removed"),removed); store.set(K("winners"),winners); store.set(K("title"),title); store.set(K("repeat"),repeatWins); store.set(K("dedupe"),dedupe); }
+    function save(){ store.set(K("entries"),entries); store.set(K("removed"),removed); store.set(K("winners"),winners); store.set(K("title"),title); store.set(K("repeat"),repeatWins); store.set(K("dedupe"),dedupe); store.set(K("epoch"),epoch); }
+    $("orgEmail").value=orgEmail;
+    $("prizeInput").value=store.get(K("prize"),"");
+    $("prizeInput").addEventListener("input",()=>store.set(K("prize"),$("prizeInput").value));
     $("repeatWin").checked=repeatWins;
     $("repeatWin").addEventListener("change",()=>{ repeatWins=$("repeatWin").checked; save(); render(); });
     $("dedupe").checked=dedupe;
@@ -525,8 +572,9 @@ window.MusicStore = {
         const prev=entries[id];
         if(prev && (prev.at||0)>at) return;
         if(!prev && hostLive && fx.blip) Sound.blip();
-        entries[id]={name, at: prev?prev.first:at, first: prev?prev.first:at};
-        entries[id].at=at; save(); render();
+        const h = (typeof b.h==="string" && /^[0-9a-f]{16}$/.test(b.h)) ? b.h : (prev&&prev.h) || "";
+        entries[id]={name, at, first: prev?prev.first:at, h};
+        save(); render();
       } else if(b.k==="title"){ /* own echo */ }
     }, ok=>{ $("connState").textContent = ok ? "Live: new entries appear instantly" : "Reconnecting…"; });
 
@@ -572,17 +620,33 @@ window.MusicStore = {
       $("rollEmpty").hidden=L.length>0;
       const wl=$("winners"); wl.textContent="";
       if(!winners.length){ const li=document.createElement("li"); li.className="small"; li.textContent="No draws yet."; wl.append(li); }
-      winners.forEach((w,i)=>{ const li=document.createElement("li"); const n=document.createElement("span"); n.className="tno"; n.textContent="#"+(i+1); const t=document.createElement("span"); t.textContent=w.name; li.append(n,t); wl.append(li); });
+      winners.forEach((w,i)=>{
+        const li=document.createElement("li"); const n=document.createElement("span"); n.className="tno"; n.textContent="#"+(i+1);
+        const t=document.createElement("span"); t.textContent=w.name; li.append(n,t);
+        if(w.prize){ const p=document.createElement("span"); p.className="prize"; p.textContent=w.prize; li.append(p); }
+        if(w.claimed){ const c=document.createElement("span"); c.className="wins claimed"; c.textContent="Claimed"; li.append(c); }
+        wl.append(li);
+      });
+      $("copyWinners").disabled=$("csvWinners").disabled=!winners.length;
       if(!rolling){
         const last=winners[winners.length-1];
-        if(last){ $("stageName").textContent=last.name; $("stageName").className="stage-name won"; $("stageTag").textContent="Winner #"+winners.length; }
+        if(last){ $("stageName").textContent=last.name; $("stageName").className="stage-name won"; $("stageTag").textContent="Winner #"+winners.length+(last.prize?" · "+last.prize:""); }
         else { $("stageName").textContent=L.length?L.length+" in the pool":"Ready when you are"; $("stageName").className="stage-name"; $("stageTag").textContent=L.length?"Press Draw a name":"Entries show up here as people join"; }
         if(last && L.length && !pool().length) $("stageTag").textContent="Everyone has won once. Turn on “Winners can win again” to keep drawing.";
       }
       $("drawBtn").disabled=rolling||pool().length===0;
     }
 
-    function announce(){ post(topic+"-w",{k:"state",title,confetti:fx.confetti,winners:winners.map(w=>({id:w.id,name:w.name}))}).catch(()=>{}); }
+    /* Phones get the newest winners. ntfy messages must stay under ~4 KB, so
+       the oldest are dropped from the message when the list gets long; phones
+       remember their own wins, so nobody loses theirs. */
+    function stateMsg(){
+      let ws=winners.map((w,i)=>({n:i+1,id:w.id,name:w.name,prize:w.prize||""}));
+      const mk=()=>({k:"state",title,confetti:fx.confetti,email:orgEmail,epoch,total:winners.length,winners:ws});
+      while(ws.length>1 && new TextEncoder().encode(JSON.stringify(mk())).length>3500) ws=ws.slice(1);
+      return mk();
+    }
+    function announce(){ post(topic+"-w",stateMsg()).catch(()=>{}); }
 
     /* ---- sound + effects settings ---- */
     const fx = Object.assign({music:"gameshow",vol:50,drum:true,confetti:true,blip:true}, store.get("raffle.fx",{}));
@@ -634,7 +698,7 @@ window.MusicStore = {
       if(!matchMedia("(prefers-reduced-motion: reduce)").matches){
         let delay=45,total=0; while(total<D){ el.textContent=p[randInt(p.length)].name; await new Promise(r=>setTimeout(r,delay)); total+=delay; delay=Math.min(280,delay*1.1); }
       } else if(fx.drum) await new Promise(r=>setTimeout(r,D));
-      winners.push({id:pick.id,name:pick.name,at:Date.now()}); rolling=false; save(); render(); announce();
+      winners.push({id:pick.id,name:pick.name,at:Date.now(),prize:cleanN($("prizeInput").value,60)}); rolling=false; save(); render(); announce();
       if(fx.drum) Sound.fanfare();
       if(fx.confetti) celebrate(true);
     };
@@ -643,8 +707,8 @@ window.MusicStore = {
     function ask(text,fn){ pending=fn; $("confirmText").textContent=text; $("confirmBar").hidden=false; }
     $("confirmNo").onclick=()=>{ pending=null; $("confirmBar").hidden=true; };
     $("confirmYes").onclick=()=>{ const fn=pending; pending=null; $("confirmBar").hidden=true; fn&&fn(); };
-    $("clearAll").onclick=()=>ask("Remove all "+list().length+" entries and the winner list?",()=>{ Object.keys(entries).forEach(id=>removed[id]=true); winners=[]; save(); render(); announce(); });
-    $("resetWinners").onclick=()=>ask("Clear the winner list? Everyone goes back in the pool.",()=>{ winners=[]; save(); render(); announce(); });
+    $("clearAll").onclick=()=>ask("Remove all "+list().length+" entries and the winner list?",()=>{ Object.keys(entries).forEach(id=>removed[id]=true); winners=[]; epoch=rid(8); save(); render(); announce(); });
+    $("resetWinners").onclick=()=>ask("Clear the winner list? Everyone goes back in the pool.",()=>{ winners=[]; epoch=rid(8); save(); render(); announce(); });
     $("newRaffle").onclick=()=>ask("Start a new raffle? The QR code changes and this list starts empty.",()=>{ store.set("raffle.topic","hallraffle-"+rid(16)); location.replace(base()); });
 
     $("addBulk").onclick=()=>{
@@ -653,7 +717,50 @@ window.MusicStore = {
       const now=Date.now(); names.forEach((n,i)=>{ const id="h-"+rid(10); entries[id]={name:n,at:now+i,first:now+i}; });
       save(); render(); $("bulk").value=""; $("bulkMsg").textContent="Added "+names.length+(names.length===1?" name.":" names.");
     };
-    $("saveSettings").onclick=()=>{ title=clean($("titleInput").value).slice(0,60)||"Hall Raffle"; save(); render(); announce(); $("settingsMsg").textContent="Saved."; };
+    $("saveSettings").onclick=()=>{
+      const em=$("orgEmail").value.trim();
+      if(em && !validEmail(em)){ $("settingsMsg").textContent="That email doesn't look right."; return; }
+      orgEmail=em; store.set("raffle.orgEmail",orgEmail);
+      title=cleanN($("titleInput").value,60)||"Hall Raffle"; save(); render(); announce(); $("settingsMsg").textContent="Saved.";
+    };
+
+    /* ---- winners: copy, CSV, claim check ---- */
+    function winnerLines(){ return winners.map((w,i)=>(i+1)+". "+w.name+(w.prize?", "+w.prize:"")+(w.claimed?" (claimed)":"")).join("\n"); }
+    function csvCell(v){ v=String(v==null?"":v); if(/^[=+\-@\t\r]/.test(v)) v="'"+v; return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v; }
+    function winnersCsv(){
+      const rows=[["Draw","Name","Prize","Drawn at","Claimed"]].concat(winners.map((w,i)=>[i+1,w.name,w.prize||"",w.at?new Date(w.at).toLocaleString():"",w.claimed?"Yes":"No"]));
+      return rows.map(r=>r.map(csvCell).join(",")).join("\r\n")+"\r\n";
+    }
+    function flashMsg(id,text){ $(id).textContent=text; clearTimeout(flashMsg[id]); flashMsg[id]=setTimeout(()=>{ $(id).textContent=""; },4000); }
+    $("copyWinners").onclick=async()=>{
+      const text=winnerLines(); if(!text) return;
+      try{ await navigator.clipboard.writeText(text); }
+      catch(_){ const ta=document.createElement("textarea"); ta.value=text; document.body.append(ta); ta.select(); try{ document.execCommand("copy"); }catch(__){} ta.remove(); }
+      flashMsg("exportMsg","Copied "+winners.length+(winners.length===1?" winner.":" winners."));
+    };
+    $("csvWinners").onclick=()=>{
+      if(!winners.length) return;
+      const blob=new Blob(["\ufeff"+winnersCsv()],{type:"text/csv;charset=utf-8"});
+      const a=document.createElement("a"); a.href=URL.createObjectURL(blob);
+      a.download=(title.toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"")||"raffle")+"-winners.csv";
+      document.body.append(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),5000);
+      flashMsg("exportMsg","Downloaded "+a.download+".");
+    };
+    $("claimCheck").onclick=async()=>{
+      const code=normCode($("claimInput").value);
+      if(code.length!==8){ $("claimMsg").textContent="Type the 8-character code from the winner's phone or email."; return; }
+      const h=await codeHash(topic,code);
+      const hits=winners.filter(w=>entries[w.id] && entries[w.id].h===h);
+      if(!hits.length){
+        const other=Object.values(entries).find(e=>e.h===h);
+        $("claimMsg").textContent = other ? "That code belongs to "+other.name+", who hasn't won." : "No winner has that code. Check it was typed right.";
+        return;
+      }
+      hits.forEach(w=>w.claimed=true); save(); render();
+      $("claimMsg").textContent="Matches "+hits[0].name+(hits.some(w=>w.prize)?" ("+hits.map(w=>w.prize||"no prize named").join(", ")+")":"")+". Marked as claimed.";
+      $("claimInput").value="";
+    };
+    $("claimInput").addEventListener("keydown",ev=>{ if(ev.key==="Enter") $("claimCheck").click(); });
 
     /* ---- event logo: full size for this screen, a tiny copy for phones ---- */
     let logo = store.get("raffle.logo", null);   // {big, small}; kept across raffles on this laptop
@@ -703,14 +810,34 @@ window.MusicStore = {
     $("joinView").hidden=false; $("hostTopActions").hidden=true; $("eyebrow").textContent="Live raffle";
     let device=store.get("raffle.device",null); if(!device){ device="d-"+rid(14); store.set("raffle.device",device); }
     let myName=store.get("raffle."+topic+".me","");
-    let editing=false, state={title:"Hall Raffle",winners:[]};
+    let editing=false, state={title:"Hall Raffle",winners:[],total:0,email:""};
+    let myCode=store.get("raffle."+topic+".code",""); if(normCode(myCode).length!==8){ myCode=fmtCode(rid(8)); store.set("raffle."+topic+".code",myCode); }
+    let wins=store.get("raffle."+topic+".wins",{epoch:null,list:{}}); // this phone's own wins, by draw number
+    if(!wins || typeof wins.list!=="object") wins={epoch:null,list:{}};
+    function claimHref(email){
+      const prizes=Object.values(wins.list).sort((a,b)=>a.n-b.n).map(w=>w.prize).filter(Boolean);
+      const body=["Hi,","","I won at "+state.title+".","Prize: "+(prizes.length?prizes.join("; "):"(not listed)"),
+        "Name: "+myName,"Claim code: "+myCode,"Phone: ","","Thanks!"].join("\r\n");
+      return "mailto:"+email+"?subject="+encodeURIComponent("Prize claim: "+state.title)+"&body="+encodeURIComponent(body);
+    }
     function render(){
       $("eventTitle").textContent=state.title; $("joinTitle").textContent=state.title; document.title=state.title;
       if(myName && !editing){ $("joinForm").hidden=true; $("joined").hidden=false; $("myName").textContent=myName; }
       else { $("joinForm").hidden=false; $("joined").hidden=true; }
       const last=state.winners[state.winners.length-1], mine=!!last && last.id===device;
-      if(last){ $("lastWin").hidden=false; $("lastWin").className = mine ? "notice you-won" : "notice"; $("lastWin").textContent = mine ? "You won! Head to the front." : "Latest winner: "+clean(last.name); }
+      if(last){ $("lastWin").hidden=false; $("lastWin").className = mine ? "notice you-won" : "notice"; $("lastWin").textContent = mine ? "You won!"+(last.prize?" "+cleanN(last.prize,60):"") : "Latest winner: "+clean(last.name); }
       else $("lastWin").hidden=true;
+      const my=Object.values(wins.list).sort((a,b)=>a.n-b.n);
+      $("myWins").hidden=!my.length;
+      if(my.length){
+        const ul=$("myPrizes"); ul.textContent="";
+        my.forEach(w=>{ const li=document.createElement("li"); li.textContent=(w.prize?cleanN(w.prize,60):"Prize to be announced")+" (draw #"+w.n+")"; ul.append(li); });
+        $("myCode").textContent=myCode;
+        const em=validEmail(state.email)?state.email:"";
+        $("claimBtn").hidden=!em; if(em) $("claimBtn").href=claimHref(em); else $("claimBtn").removeAttribute("href");
+        $("claimHelp").textContent = em ? "This opens your email app with everything filled in. Add your phone number and send. No email app? Send your code to "+em+"."
+                                        : "Show this code at the front to collect your prize.";
+      }
       $("soundOn").hidden = Sound.ready(); $("soundOk").hidden = !Sound.ready();
     }
     function unlockSound(){ Sound.unlock(); setTimeout(render,150); }
@@ -740,10 +867,15 @@ window.MusicStore = {
         return;
       }
       if(b.k!=="state") return;
-      state={title:clean(b.title)||"Hall Raffle",winners:Array.isArray(b.winners)?b.winners.slice(0,200):[]};
+      const ws=Array.isArray(b.winners)?b.winners.slice(-200):[];
+      const total=Number.isInteger(b.total)?b.total:ws.length;
+      state={title:cleanN(b.title,60)||"Hall Raffle",winners:ws,total,email:typeof b.email==="string"?b.email:""};
+      if(typeof b.epoch==="string" && b.epoch!==wins.epoch) wins={epoch:b.epoch,list:{}};
+      ws.forEach((w,i)=>{ if(w && w.id===device){ const n=Number.isInteger(w.n)?w.n:i+1; wins.list[n]={n,prize:cleanN(w.prize,60)}; } });
+      store.set("raffle."+topic+".wins",wins);
       render();
-      const n=state.winners.length;
-      if(live && n>seen) onNewWinner(state.winners[n-1], b.confetti);
+      const n=total;
+      if(live && n>seen && ws.length) onNewWinner(ws[ws.length-1], b.confetti);
       seen=n;   // while replaying history this just tracks the latest count
     }, ok=>{ if(ok && !armed){ armed=true; setTimeout(()=>live=true,2000); } });
     $("editName").onclick=()=>{ editing=true; $("nameInput").value=myName; render(); $("nameInput").focus(); };
@@ -752,7 +884,7 @@ window.MusicStore = {
       const name=clean($("nameInput").value);
       if(!name){ $("joinErr").textContent="Type your name first."; $("joinErr").hidden=false; return; }
       $("joinBtn").disabled=true; $("joinBtn").textContent="Sending…";
-      try{ await post(topic,{k:"entry",d:device,n:name}); myName=name; editing=false; store.set("raffle."+topic+".me",name); render(); }
+      try{ await post(topic,{k:"entry",d:device,n:name,h:await codeHash(topic,myCode)}); myName=name; editing=false; store.set("raffle."+topic+".me",name); render(); }
       catch(e){ $("joinErr").textContent="Couldn't send your entry. Check your connection and try again."; $("joinErr").hidden=false; }
       $("joinBtn").disabled=false; $("joinBtn").textContent="Enter the draw";
     });
