@@ -7,7 +7,7 @@
      If you edit anything inside a script block, its hash changes and the page stops working
      until the hash below is updated. To get the new values, open the browser console on the
      page: it names the blocked script and the sha256 it expects. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'sha256-BI8GTQ3GI8t5LWqE5yNDpLE6WZ42rWSkAfXmzIF5bcw=' 'sha256-e4IUknqOjjSy/Fzjm2nBDD9tf8GbqQ/8xxn7QKnb/sQ=' https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.js; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' blob: data:; connect-src 'self' https://ntfy.sh; worker-src blob:; object-src 'none'; base-uri 'none'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'sha256-BI8GTQ3GI8t5LWqE5yNDpLE6WZ42rWSkAfXmzIF5bcw=' 'sha256-fMnSiOHgrA4acQ41rq5p/ifzmRFaYo+HXzQ2emwiF9Y=' https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.js; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' blob: data:; connect-src 'self' https://ntfy.sh; worker-src blob:; object-src 'none'; base-uri 'none'; form-action 'self'">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Hall Raffle</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -567,6 +567,13 @@ window.MusicStore = {
      word once in the page, <meta name="raffleqr-term" content="opportunity drawing">,
      and the host can change it under Event settings. Phones get it with each update.
      Text uses {one} {One} {many} {Many}, and {a} for "a"/"an". */
+  /* Default event name, until the host types one under Event settings:
+     <meta name="raffleqr-title" content="Spring Gala Drawing"> */
+  const titleMeta=document.querySelector('meta[name="raffleqr-title"]');
+  const DEFAULT_TITLE=cleanN(titleMeta&&titleMeta.content,60)||"Hall Raffle";
+  document.title=DEFAULT_TITLE;
+  ["eventTitle","joinTitle"].forEach(id=>{ $(id).textContent=DEFAULT_TITLE; });
+  $("titleInput").placeholder=DEFAULT_TITLE;
   const termMeta=document.querySelector('meta[name="raffleqr-term"]');
   const DEFAULT_TERM=cleanTerm(termMeta&&termMeta.content)||"raffle";
   let term=DEFAULT_TERM;
@@ -810,7 +817,7 @@ window.MusicStore = {
     let entries = store.get(K("entries"),{});   // deviceId -> {name, at}
     let removed = store.get(K("removed"),{});   // deviceId -> true
     let winners = store.get(K("winners"),[]);   // [{id,name,at}]
-    let title = store.get(K("title"),"Hall Raffle");
+    let title = store.get(K("title"),DEFAULT_TITLE);
     let repeatWins = store.get(K("repeat"),false); // false = each person wins once
     let dedupe = store.get(K("dedupe"),true);      // true = same name counts once
     let epoch = store.get(K("epoch"),null) || rid(8); // changes when the winner list is cleared
@@ -1035,7 +1042,7 @@ window.MusicStore = {
       if(em && !validEmail(em)){ $("settingsMsg").textContent="That email doesn't look right."; return; }
       orgEmail=em; store.set("raffle.orgEmail",orgEmail);
       const w=cleanTerm($("termInput").value); store.set("raffle.term",w); setTerm(w); $("termInput").value=w;
-      title=cleanN($("titleInput").value,60)||"Hall Raffle"; save(); render(); announce(); renderHistory(); $("settingsMsg").textContent="Saved.";
+      title=cleanN($("titleInput").value,60)||DEFAULT_TITLE; save(); render(); announce(); renderHistory(); $("settingsMsg").textContent="Saved.";
     };
 
     /* ---- winners: copy, CSV, claim check ---- */
@@ -1312,7 +1319,7 @@ window.MusicStore = {
         d.addEventListener("toggle",()=>{ if(d.open) openIds.add(r.id); else openIds.delete(r.id); });
         const s=document.createElement("summary");
         const when=document.createElement("span"); when.className="h-date"; when.textContent=fmtWhen(r.startedAt||r.updatedAt);
-        const t=document.createElement("span"); t.className="h-title"; t.textContent=r.title||"Hall Raffle";
+        const t=document.createElement("span"); t.className="h-title"; t.textContent=r.title||DEFAULT_TITLE;
         const st=document.createElement("span"); st.className="h-stats";
         st.textContent=r.entries.length+(r.entries.length===1?" entrant":" entrants")+" · "+r.winners.length+(r.winners.length===1?" winner":" winners");
         s.append(when,t,st);
@@ -1369,7 +1376,7 @@ window.MusicStore = {
       if(!incoming){ $("histMsg").textContent="That file isn't a RaffleQR backup."; return; }
       // backups are user files: keep only the expected fields, cleaned
       const tidy=incoming.filter(r=>r&&typeof r.id==="string").slice(0,HMAX).map(r=>({
-        id:String(r.id).slice(0,80), title:cleanN(r.title,60)||"Hall Raffle",
+        id:String(r.id).slice(0,80), title:cleanN(r.title,60)||DEFAULT_TITLE,
         startedAt:+r.startedAt||0, updatedAt:+r.updatedAt||0,
         entries:(Array.isArray(r.entries)?r.entries:[]).slice(0,2000).map(clean).filter(Boolean),
         winners:(Array.isArray(r.winners)?r.winners:[]).slice(0,500).map((w,i)=>({n:Number.isInteger(w&&w.n)?w.n:i+1,name:clean(w&&w.name),prize:cleanN(w&&w.prize,60),at:+(w&&w.at)||0,claimed:!!(w&&w.claimed)}))
@@ -1400,7 +1407,7 @@ window.MusicStore = {
     if(!me || typeof me!=="object") me={name:"",r:null};
     let myName=clean(me.name);
     let round=null, latestRound=null;
-    let editing=false, state={title:"Hall Raffle",winners:[],total:0,email:""};
+    let editing=false, state={title:DEFAULT_TITLE,winners:[],total:0,email:""};
     let myCode=store.get("raffle."+topic+".code",""); if(normCode(myCode).length!==8){ myCode=fmtCode(rid(8)); store.set("raffle."+topic+".code",myCode); }
     let wins=store.get("raffle."+topic+".wins",{epoch:null,list:{}}); // this phone's own wins, by draw number
     if(!wins || typeof wins.list!=="object") wins={epoch:null,list:{}};
@@ -1465,7 +1472,7 @@ window.MusicStore = {
       if(typeof b.round==="string" && /^[a-z0-9]{8}$/.test(b.round)){ latestRound=b.round; if(live) applyRound(); }
       const ws=Array.isArray(b.winners)?b.winners.slice(-200):[];
       const total=Number.isInteger(b.total)?b.total:ws.length;
-      state={title:cleanN(b.title,60)||"Hall Raffle",winners:ws,total,email:typeof b.email==="string"?b.email:""};
+      state={title:cleanN(b.title,60)||DEFAULT_TITLE,winners:ws,total,email:typeof b.email==="string"?b.email:""};
       if(typeof b.term==="string" && cleanTerm(b.term)!==term) setTerm(b.term);
       if(typeof b.epoch==="string" && b.epoch!==wins.epoch) wins={epoch:b.epoch,list:{}};
       ws.forEach((w,i)=>{ if(w && w.w===myTag){ const n=Number.isInteger(w.n)?w.n:i+1; wins.list[n]={n,prize:cleanN(w.prize,60)}; } });
