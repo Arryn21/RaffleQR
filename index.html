@@ -10,17 +10,17 @@
 /* Layout: projector-first host board — QR stub on the left, draw stage on the right, entry roll below. Phones get a single ticket card. */
 :root{
   --bg:#eef0f4; --surface:#ffffff; --ink:#151a2b; --muted:#5d6478; --line:#d6dae4;
-  --accent:#e2531f; --accent-ink:#ffffff; --accent-soft:#fbe4da; --good:#1f8a5b;
+  --accent:#e2531f; --accent-ink:#ffffff; --accent-soft:#fbe4da; --good:#1f8a5b; --danger:#c62828;
   --display:"Unbounded", "Arial Black", system-ui, sans-serif;
   --body:"Figtree", system-ui, -apple-system, "Segoe UI", sans-serif;
   --mono:"JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
 }
 @media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
   --bg:#0f1220; --surface:#181c2e; --ink:#eef0f7; --muted:#9aa1b8; --line:#2a3048;
-  --accent:#ff6a35; --accent-ink:#140a05; --accent-soft:#3a2016; --good:#4cc78f; color-scheme:dark}}
+  --accent:#ff6a35; --accent-ink:#140a05; --accent-soft:#3a2016; --good:#4cc78f; --danger:#ff6b6b; color-scheme:dark}}
 :root[data-theme="dark"]{
   --bg:#0f1220; --surface:#181c2e; --ink:#eef0f7; --muted:#9aa1b8; --line:#2a3048;
-  --accent:#ff6a35; --accent-ink:#140a05; --accent-soft:#3a2016; --good:#4cc78f; color-scheme:dark}
+  --accent:#ff6a35; --accent-ink:#140a05; --accent-soft:#3a2016; --good:#4cc78f; --danger:#ff6b6b; color-scheme:dark}
 [hidden]{display:none!important}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--body);font-size:16px;line-height:1.5}
@@ -53,6 +53,20 @@ button:disabled{opacity:.5;cursor:not-allowed}
 .primary:hover{filter:brightness(1.05);border-color:var(--accent)}
 .big{font-family:var(--display);font-size:1.15rem;padding:16px 28px}
 .link{background:none;border:none;padding:4px 6px;color:var(--muted);text-decoration:underline;font-weight:500}
+.danger{border-color:var(--danger);color:var(--danger);padding:6px 12px}
+.history{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.history>li{border:1px solid var(--line);border-radius:10px;min-width:0}
+.history summary{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 14px;padding:10px 14px;list-style:none}
+.history summary::-webkit-details-marker{display:none}
+.history summary::before{content:"▸";color:var(--muted);transition:transform .15s}
+.history details[open] summary::before{transform:rotate(90deg)}
+.h-date{font-family:var(--mono);font-size:.8rem;color:var(--muted);font-variant-numeric:tabular-nums}
+.h-title{font-weight:600;flex:1 1 160px;min-width:0;overflow-wrap:anywhere}
+.h-stats{font-size:.85rem;color:var(--muted);font-variant-numeric:tabular-nums}
+.h-now{font-size:.72rem;font-family:var(--mono);color:var(--accent);border:1px solid var(--accent);border-radius:999px;padding:1px 7px}
+.h-body{padding:4px 14px 14px;display:flex;flex-direction:column;gap:12px}
+.h-names{font-size:.9rem;color:var(--muted);overflow-wrap:anywhere}
+.danger:hover{background:var(--danger);color:var(--surface);border-color:var(--danger)}
 input[type=text],input[type=url],input[type=email],textarea{font:inherit;width:100%;border:1px solid var(--line);border-radius:10px;padding:11px 12px;background:var(--bg);color:var(--ink)}
 textarea{min-height:90px;resize:vertical}
 label.chk{display:flex;gap:8px;align-items:center;color:var(--muted);font-size:.92rem}
@@ -270,13 +284,14 @@ a.btnlink{display:block;text-align:center;text-decoration:none;border-radius:10p
       <div class="top"><h2>Entries</h2>
         <div class="row">
           <button class="link" id="resetWinners">Clear winners</button>
-          <button class="link" id="clearAll">Clear all entries</button>
+          <button class="danger" id="resetAll">Reset everything</button>
         </div>
       </div>
       <div class="notice" id="confirmBar" hidden>
         <span id="confirmText"></span>
         <div class="row" style="margin-top:8px"><button class="primary" id="confirmYes">Yes, clear</button><button id="confirmNo">Cancel</button></div>
       </div>
+      <div class="notice" id="resetDone" hidden></div>
       <ul class="roll" id="roll"></ul>
       <div class="empty" id="rollEmpty">No entries yet. Put the QR code on screen, or add names below.</div>
       <details>
@@ -287,6 +302,24 @@ a.btnlink{display:block;text-align:center;text-decoration:none;border-radius:10p
           <div class="row"><button class="primary" id="addBulk">Add names</button><span class="small" id="bulkMsg"></span></div>
         </div>
       </details>
+    </div>
+
+    <div class="panel" style="margin-top:24px" id="historyPanel">
+      <div class="top"><h2>Past raffles</h2>
+        <div class="row">
+          <button id="histCsv">Download all as CSV</button>
+          <button id="histBackup">Back up history</button>
+          <button id="histRestoreBtn">Restore a backup</button>
+          <input type="file" id="histRestore" accept="application/json,.json" hidden>
+        </div>
+      </div>
+      <div class="small" id="histMsg">Every raffle run on this laptop is saved here automatically, including the one running now. It lives in this browser only, so download a backup after each event.</div>
+      <div class="notice" id="histConfirm" hidden>
+        <span id="histConfirmText"></span>
+        <div class="row" style="margin-top:8px"><button class="primary" id="histYes">Delete</button><button id="histNo">Cancel</button></div>
+      </div>
+      <ul class="history" id="histList"></ul>
+      <div class="empty" id="histEmpty">No raffles saved yet. A raffle is added here as soon as the first person enters.</div>
     </div>
   </section>
 
@@ -300,6 +333,7 @@ a.btnlink{display:block;text-align:center;text-decoration:none;border-radius:10p
       </div>
       <div class="perf"></div>
       <div class="ticket-body">
+        <div class="notice" id="resetNote" hidden>The raffle was reset. Enter your name again to be in the new draw.</div>
         <form id="joinForm" style="display:flex;flex-direction:column;gap:12px">
           <label for="nameInput" style="font-weight:600">Your name</label>
           <input type="text" id="nameInput" maxlength="40" autocomplete="name" placeholder="First and last name" required>
@@ -546,9 +580,15 @@ window.MusicStore = {
     let repeatWins = store.get(K("repeat"),false); // false = each person wins once
     let dedupe = store.get(K("dedupe"),true);      // true = same name counts once
     let epoch = store.get(K("epoch"),null) || rid(8); // changes when the winner list is cleared
+    /* The round changes on "Reset everything". Phones tag each entry with the
+       round they joined; entries from an older round are ignored, and phones
+       still on an older round are sent back to the sign-up form. */
+    let round = store.get(K("round"),null);
+    let adopting = !round;            // no round saved here: pick up the one already announced, if any
+    if(!round) round = rid(8);
     let orgEmail = store.get("raffle.orgEmail","");   // kept across raffles on this laptop
     let rolling=false;
-    function save(){ store.set(K("entries"),entries); store.set(K("removed"),removed); store.set(K("winners"),winners); store.set(K("title"),title); store.set(K("repeat"),repeatWins); store.set(K("dedupe"),dedupe); store.set(K("epoch"),epoch); }
+    function save(){ store.set(K("entries"),entries); store.set(K("removed"),removed); store.set(K("winners"),winners); store.set(K("title"),title); store.set(K("repeat"),repeatWins); store.set(K("dedupe"),dedupe); store.set(K("epoch"),epoch); store.set(K("round"),round); scheduleHistory(); }
     $("orgEmail").value=orgEmail;
     $("prizeInput").value=store.get(K("prize"),"");
     $("prizeInput").addEventListener("input",()=>store.set(K("prize"),$("prizeInput").value));
@@ -573,14 +613,17 @@ window.MusicStore = {
         if(prev && (prev.at||0)>at) return;
         if(!prev && hostLive && fx.blip) Sound.blip();
         const h = (typeof b.h==="string" && /^[0-9a-f]{16}$/.test(b.h)) ? b.h : (prev&&prev.h) || "";
-        entries[id]={name, at, first: prev?prev.first:at, h};
+        const r = (typeof b.r==="string" && /^[a-z0-9]{8}$/.test(b.r)) ? b.r : "none";
+        const sameRound = prev && prev.r===r;
+        entries[id]={name, at, first: sameRound?prev.first:at, h, r};
         save(); render();
       } else if(b.k==="title"){ /* own echo */ }
     }, ok=>{ $("connState").textContent = ok ? "Live: new entries appear instantly" : "Reconnecting…"; });
 
     /* Every entry, in arrival order; later entries with an already-seen name are marked dup. */
     function all(){
-      const L=Object.entries(entries).filter(([id])=>!removed[id])
+      // entries saved before rounds existed have no r and count in the current round
+      const L=Object.entries(entries).filter(([id,e])=>!removed[id] && (!e.r || e.r===round))
         .map(([id,e])=>({id,name:e.name,first:e.first||e.at||0}))
         .sort((a,b)=>a.first-b.first || a.id.localeCompare(b.id));
       const seen={};
@@ -642,11 +685,19 @@ window.MusicStore = {
        remember their own wins, so nobody loses theirs. */
     function stateMsg(){
       let ws=winners.map((w,i)=>({n:i+1,id:w.id,name:w.name,prize:w.prize||""}));
-      const mk=()=>({k:"state",title,confetti:fx.confetti,email:orgEmail,epoch,total:winners.length,winners:ws});
+      const mk=()=>({k:"state",title,confetti:fx.confetti,email:orgEmail,epoch,round,total:winners.length,winners:ws});
       while(ws.length>1 && new TextEncoder().encode(JSON.stringify(mk())).length>3500) ws=ws.slice(1);
       return mk();
     }
-    function announce(){ post(topic+"-w",stateMsg()).catch(()=>{}); }
+    function announce(){ if(adopting) return; post(topic+"-w",stateMsg()).catch(()=>{}); }
+
+    /* A laptop opening the host link has no round yet: use the newest one this
+       raffle already announced, so phones that joined stay counted. */
+    if(adopting){
+      let latest=null;
+      listen(topic+"-w",b=>{ if(adopting && b.k==="state" && typeof b.round==="string" && /^[a-z0-9]{8}$/.test(b.round)) latest=b.round; });
+      setTimeout(()=>{ if(latest) round=latest; adopting=false; save(); render(); announce(); }, 3000);
+    }
 
     /* ---- sound + effects settings ---- */
     const fx = Object.assign({music:"gameshow",vol:50,drum:true,confetti:true,blip:true}, store.get("raffle.fx",{}));
@@ -704,17 +755,22 @@ window.MusicStore = {
     };
 
     let pending=null;
-    function ask(text,fn){ pending=fn; $("confirmText").textContent=text; $("confirmBar").hidden=false; }
+    function ask(text,fn,yes){ pending=fn; $("confirmText").textContent=text; $("confirmYes").textContent=yes||"Yes, clear"; $("confirmBar").hidden=false; $("resetDone").hidden=true; }
     $("confirmNo").onclick=()=>{ pending=null; $("confirmBar").hidden=true; };
     $("confirmYes").onclick=()=>{ const fn=pending; pending=null; $("confirmBar").hidden=true; fn&&fn(); };
-    $("clearAll").onclick=()=>ask("Remove all "+list().length+" entries and the winner list?",()=>{ Object.keys(entries).forEach(id=>removed[id]=true); winners=[]; epoch=rid(8); save(); render(); announce(); });
-    $("resetWinners").onclick=()=>ask("Clear the winner list? Everyone goes back in the pool.",()=>{ winners=[]; epoch=rid(8); save(); render(); announce(); });
-    $("newRaffle").onclick=()=>ask("Start a new raffle? The QR code changes and this list starts empty.",()=>{ store.set("raffle.topic","hallraffle-"+rid(16)); location.replace(base()); });
+    $("resetAll").onclick=()=>ask("Reset everything? All "+all().length+" entries and "+winners.length+" winner"+(winners.length===1?"":"s")+" are cleared, and every phone goes back to the sign-up form. The QR code, event name, logo and sound settings stay the same, and this raffle is kept in Past raffles.",()=>{
+      flushHistory(); round=rid(8); epoch=rid(8); entries={}; removed={}; winners=[];
+      save(); render(); announce();
+      $("resetDone").textContent="Raffle reset. Phones that are still open will show the sign-up form again in a few seconds.";
+      $("resetDone").hidden=false;
+    },"Yes, reset everything");
+    $("resetWinners").onclick=()=>ask("Clear the winner list? Everyone goes back in the pool. These winners stay in Past raffles.",()=>{ flushHistory(); winners=[]; epoch=rid(8); save(); render(); announce(); });
+    $("newRaffle").onclick=()=>ask("Start a new raffle? The QR code changes and this list starts empty. This raffle stays in Past raffles.",()=>{ flushHistory(); store.set("raffle.topic","hallraffle-"+rid(16)); location.replace(base()); });
 
     $("addBulk").onclick=()=>{
       const names=$("bulk").value.split(/\r?\n/).map(clean).filter(Boolean);
       if(!names.length){ $("bulkMsg").textContent="Type at least one name."; return; }
-      const now=Date.now(); names.forEach((n,i)=>{ const id="h-"+rid(10); entries[id]={name:n,at:now+i,first:now+i}; });
+      const now=Date.now(); names.forEach((n,i)=>{ const id="h-"+rid(10); entries[id]={name:n,at:now+i,first:now+i,r:round}; });
       save(); render(); $("bulk").value=""; $("bulkMsg").textContent="Added "+names.length+(names.length===1?" name.":" names.");
     };
     $("saveSettings").onclick=()=>{
@@ -802,14 +858,137 @@ window.MusicStore = {
     $("logoRemove").onclick=()=>{ logo=null; store.set("raffle.logo",null); showLogo(); announceLogo(); $("logoMsg").textContent="Logo removed."; };
     showLogo();
 
+    /* ---- past raffles: one record per round + winner list, kept in this browser ---- */
+    var histTimer=null;   // var: save() can call scheduleHistory() before this line runs
+    const HKEY="raffle.history", HMAX=300;
+    function loadHistory(){ const h=store.get(HKEY,[]); return Array.isArray(h)?h.filter(r=>r&&typeof r.id==="string"):[]; }
+    function writeHistory(h){
+      try{ localStorage.setItem(HKEY,JSON.stringify(h.slice(0,HMAX))); return true; }
+      catch(_){ $("histMsg").textContent="This browser's storage is full. Download a backup, then delete some old raffles."; return false; }
+    }
+    function scheduleHistory(){ clearTimeout(histTimer); histTimer=setTimeout(flushHistory,800); }
+    function currentRecord(){
+      const L=list();
+      if(!L.length && !winners.length) return null;   // nothing worth keeping yet
+      const firsts=L.map(e=>e.first).concat(winners.map(w=>w.at||0)).filter(Boolean);
+      return { id:topic+":"+round+":"+epoch, title, startedAt: firsts.length?Math.min(...firsts):Date.now(), updatedAt:Date.now(),
+        entries: L.slice(0,2000).map(e=>e.name),
+        winners: winners.map((w,i)=>({n:i+1,name:w.name,prize:w.prize||"",at:w.at||0,claimed:!!w.claimed})) };
+    }
+    function flushHistory(){
+      clearTimeout(histTimer);
+      const rec=currentRecord(); if(!rec){ renderHistory(); return; }
+      const h=loadHistory(), i=h.findIndex(r=>r.id===rec.id);
+      if(i>=0) rec.startedAt=Math.min(rec.startedAt,h[i].startedAt||rec.startedAt), h[i]=rec; else h.unshift(rec);
+      h.sort((a,b)=>(b.startedAt||0)-(a.startedAt||0));
+      if(writeHistory(h)) renderHistory();
+    }
+    addEventListener("pagehide",flushHistory);
+
+    function fmtWhen(ts){ try{ return new Date(ts).toLocaleString([], {dateStyle:"medium",timeStyle:"short"}); }catch(_){ return new Date(ts).toLocaleString(); } }
+    function slug(s){ return String(s||"raffle").toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"")||"raffle"; }
+    function saveFile(name,text,type){
+      const blob=new Blob([text],{type}); const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=name;
+      document.body.append(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),5000);
+    }
+    function recordCsv(r){
+      const rows=[["Type","Draw","Name","Prize","Time","Claimed"]]
+        .concat(r.winners.map(w=>["Winner",w.n,w.name,w.prize,w.at?new Date(w.at).toLocaleString():"",w.claimed?"Yes":"No"]))
+        .concat(r.entries.map(n=>["Entrant","",n,"","",""]));
+      return rows.map(x=>x.map(csvCell).join(",")).join("\r\n")+"\r\n";
+    }
+    let openIds=new Set(), histPending=null;
+    function renderHistory(){
+      const h=loadHistory(), cur=topic+":"+round+":"+epoch, ul=$("histList");
+      ul.querySelectorAll("details[open]").forEach(d=>openIds.add(d.dataset.id));
+      ul.textContent=""; $("histEmpty").hidden=h.length>0;
+      $("histCsv").disabled=$("histBackup").disabled=!h.length;
+      h.forEach(r=>{
+        const li=document.createElement("li"), d=document.createElement("details"); d.dataset.id=r.id; if(openIds.has(r.id)) d.open=true;
+        d.addEventListener("toggle",()=>{ if(d.open) openIds.add(r.id); else openIds.delete(r.id); });
+        const s=document.createElement("summary");
+        const when=document.createElement("span"); when.className="h-date"; when.textContent=fmtWhen(r.startedAt||r.updatedAt);
+        const t=document.createElement("span"); t.className="h-title"; t.textContent=r.title||"Hall Raffle";
+        const st=document.createElement("span"); st.className="h-stats";
+        st.textContent=r.entries.length+(r.entries.length===1?" entrant":" entrants")+" · "+r.winners.length+(r.winners.length===1?" winner":" winners");
+        s.append(when,t,st);
+        if(r.id===cur){ const nw=document.createElement("span"); nw.className="h-now"; nw.textContent="Running now"; s.append(nw); }
+        const body=document.createElement("div"); body.className="h-body";
+        const wh=document.createElement("div"); wh.className="eyebrow"; wh.textContent="Winners";
+        const ol=document.createElement("ol"); ol.className="winners";
+        if(!r.winners.length){ const x=document.createElement("li"); x.className="small"; x.textContent="No one was drawn."; ol.append(x); }
+        r.winners.forEach(w=>{ const x=document.createElement("li");
+          const n=document.createElement("span"); n.className="tno"; n.textContent="#"+w.n;
+          const nm=document.createElement("span"); nm.textContent=w.name; x.append(n,nm);
+          if(w.prize){ const p=document.createElement("span"); p.className="prize"; p.textContent=w.prize; x.append(p); }
+          if(w.claimed){ const c=document.createElement("span"); c.className="wins claimed"; c.textContent="Claimed"; x.append(c); }
+          ol.append(x); });
+        const eh=document.createElement("div"); eh.className="eyebrow"; eh.textContent="Everyone who entered ("+r.entries.length+")";
+        const names=document.createElement("div"); names.className="h-names"; names.textContent=r.entries.join(", ")||"No entries.";
+        const actions=document.createElement("div"); actions.className="row";
+        const dl=document.createElement("button"); dl.textContent="Download CSV";
+        dl.onclick=()=>{ saveFile(slug(r.title)+"-"+new Date(r.startedAt||Date.now()).toISOString().slice(0,10)+".csv","﻿"+recordCsv(r),"text/csv;charset=utf-8"); };
+        actions.append(dl);
+        if(r.id!==cur){ const del=document.createElement("button"); del.className="link"; del.textContent="Delete";
+          del.onclick=()=>{ histPending=r.id; $("histConfirmText").textContent="Delete "+(r.title||"this raffle")+" from "+fmtWhen(r.startedAt)+"? This can't be undone unless you have a backup."; $("histConfirm").hidden=false; };
+          actions.append(del); }
+        body.append(wh,ol,eh,names,actions); d.append(s,body); li.append(d); ul.append(li);
+      });
+    }
+    $("histNo").onclick=()=>{ histPending=null; $("histConfirm").hidden=true; };
+    $("histYes").onclick=()=>{ const id=histPending; histPending=null; $("histConfirm").hidden=true;
+      if(!id) return; const h=loadHistory().filter(r=>r.id!==id); if(writeHistory(h)){ renderHistory(); $("histMsg").textContent="Raffle deleted from history."; } };
+    $("histCsv").onclick=()=>{
+      const h=loadHistory(); if(!h.length) return;
+      const rows=[["Raffle date","Event","Entrants","Draw","Winner","Prize","Drawn at","Claimed"]];
+      h.forEach(r=>{ const date=new Date(r.startedAt||r.updatedAt).toLocaleString();
+        if(!r.winners.length) rows.push([date,r.title,r.entries.length,"","","","",""]);
+        r.winners.forEach(w=>rows.push([date,r.title,r.entries.length,w.n,w.name,w.prize,w.at?new Date(w.at).toLocaleString():"",w.claimed?"Yes":"No"])); });
+      saveFile("raffle-history-"+new Date().toISOString().slice(0,10)+".csv","﻿"+rows.map(x=>x.map(csvCell).join(",")).join("\r\n")+"\r\n","text/csv;charset=utf-8");
+      $("histMsg").textContent="Downloaded every raffle's winners as one CSV.";
+    };
+    $("histBackup").onclick=()=>{
+      flushHistory();
+      const h=loadHistory(); if(!h.length) return;
+      saveFile("raffle-history-backup-"+new Date().toISOString().slice(0,10)+".json",JSON.stringify({app:"raffleqr",version:1,exported:new Date().toISOString(),history:h},null,1),"application/json");
+      $("histMsg").textContent="Backup downloaded. Keep it somewhere safe, like Google Drive. Restore it here, or on another laptop, any time.";
+    };
+    $("histRestoreBtn").onclick=()=>$("histRestore").click();
+    $("histRestore").onchange=async()=>{
+      const f=$("histRestore").files[0]; $("histRestore").value=""; if(!f) return;
+      let data; try{ data=JSON.parse(await f.text()); }catch(_){ $("histMsg").textContent="That file isn't a RaffleQR backup."; return; }
+      const incoming=Array.isArray(data&&data.history)?data.history:null;
+      if(!incoming){ $("histMsg").textContent="That file isn't a RaffleQR backup."; return; }
+      // backups are user files: keep only the expected fields, cleaned
+      const tidy=incoming.filter(r=>r&&typeof r.id==="string").slice(0,HMAX).map(r=>({
+        id:String(r.id).slice(0,80), title:cleanN(r.title,60)||"Hall Raffle",
+        startedAt:+r.startedAt||0, updatedAt:+r.updatedAt||0,
+        entries:(Array.isArray(r.entries)?r.entries:[]).slice(0,2000).map(clean).filter(Boolean),
+        winners:(Array.isArray(r.winners)?r.winners:[]).slice(0,500).map((w,i)=>({n:Number.isInteger(w&&w.n)?w.n:i+1,name:clean(w&&w.name),prize:cleanN(w&&w.prize,60),at:+(w&&w.at)||0,claimed:!!(w&&w.claimed)}))
+      }));
+      const h=loadHistory(), byId=new Map(h.map(r=>[r.id,r])); let added=0;
+      tidy.forEach(r=>{ const old=byId.get(r.id); if(!old){ byId.set(r.id,r); added++; } else if((r.updatedAt||0)>(old.updatedAt||0)) byId.set(r.id,r); });
+      const merged=[...byId.values()].sort((a,b)=>(b.startedAt||0)-(a.startedAt||0));
+      if(writeHistory(merged)){ renderHistory(); $("histMsg").textContent="Restored "+added+" raffle"+(added===1?"":"s")+" from the backup."+(tidy.length-added?" "+(tidy.length-added)+(tidy.length-added===1?" was":" were")+" already here.":""); }
+    };
+    renderHistory();
+
     render(); announce(); announceLogo();
+    // the relay forgets messages after 12 hours; repeat the current state so late phones still get it
+    setInterval(()=>{ announce(); announceLogo(); }, 10*60*1000);
   }
 
   /* ================= ATTENDEE ================= */
   function attendee(topic){
     $("joinView").hidden=false; $("hostTopActions").hidden=true; $("eyebrow").textContent="Live raffle";
     let device=store.get("raffle.device",null); if(!device){ device="d-"+rid(14); store.set("raffle.device",device); }
-    let myName=store.get("raffle."+topic+".me","");
+    /* "me" is {name, r}: the name this phone entered and the round it entered in.
+       Older pages saved a bare name; that counts as the current round. */
+    const meKey="raffle."+topic+".me";
+    let me=store.get(meKey,""); if(typeof me==="string") me={name:me,r:null};
+    if(!me || typeof me!=="object") me={name:"",r:null};
+    let myName=clean(me.name);
+    let round=null, latestRound=null;
     let editing=false, state={title:"Hall Raffle",winners:[],total:0,email:""};
     let myCode=store.get("raffle."+topic+".code",""); if(normCode(myCode).length!==8){ myCode=fmtCode(rid(8)); store.set("raffle."+topic+".code",myCode); }
     let wins=store.get("raffle."+topic+".wins",{epoch:null,list:{}}); // this phone's own wins, by draw number
@@ -867,6 +1046,7 @@ window.MusicStore = {
         return;
       }
       if(b.k!=="state") return;
+      if(typeof b.round==="string" && /^[a-z0-9]{8}$/.test(b.round)){ latestRound=b.round; if(live) applyRound(); }
       const ws=Array.isArray(b.winners)?b.winners.slice(-200):[];
       const total=Number.isInteger(b.total)?b.total:ws.length;
       state={title:cleanN(b.title,60)||"Hall Raffle",winners:ws,total,email:typeof b.email==="string"?b.email:""};
@@ -877,14 +1057,34 @@ window.MusicStore = {
       const n=total;
       if(live && n>seen && ws.length) onNewWinner(ws[ws.length-1], b.confetti);
       seen=n;   // while replaying history this just tracks the latest count
-    }, ok=>{ if(ok && !armed){ armed=true; setTimeout(()=>live=true,2000); } });
+    }, ok=>{ if(ok && !armed){ armed=true; setTimeout(()=>{ live=true; applyRound(); },2000); } });
+
+    /* Runs once the replay of older messages is done, then on every new state:
+       if the host reset the raffle since this phone entered, start over. */
+    function applyRound(){
+      if(!latestRound || latestRound===round) return;
+      round=latestRound;
+      if(myName && me.r===null){ me.r=round; store.set(meKey,me); }        // entered before rounds existed
+      else if(myName && me.r!==round){
+        $("nameInput").value=myName;                                       // one tap to re-enter
+        myName=""; me={name:"",r:null}; store.set(meKey,me); editing=false;
+        wins={epoch:null,list:{}}; store.set("raffle."+topic+".wins",wins);
+        myCode=fmtCode(rid(8)); store.set("raffle."+topic+".code",myCode);
+        $("resetNote").hidden=false;
+        try{ navigator.vibrate && navigator.vibrate(60); }catch(_){}
+      }
+      $("joinBtn").disabled=false; $("joinBtn").textContent="Enter the draw";
+      render();
+    }
     $("editName").onclick=()=>{ editing=true; $("nameInput").value=myName; render(); $("nameInput").focus(); };
     $("joinForm").addEventListener("submit",async ev=>{
       ev.preventDefault(); $("joinErr").hidden=true;
       const name=clean($("nameInput").value);
       if(!name){ $("joinErr").textContent="Type your name first."; $("joinErr").hidden=false; return; }
+      const r=live&&round;
+      if(!r){ $("joinErr").textContent="Still connecting to the raffle. Try again in a few seconds."; $("joinErr").hidden=false; return; }
       $("joinBtn").disabled=true; $("joinBtn").textContent="Sending…";
-      try{ await post(topic,{k:"entry",d:device,n:name,h:await codeHash(topic,myCode)}); myName=name; editing=false; store.set("raffle."+topic+".me",name); render(); }
+      try{ await post(topic,{k:"entry",d:device,n:name,r,h:await codeHash(topic,myCode)}); myName=name; me={name,r}; editing=false; store.set(meKey,me); $("resetNote").hidden=true; render(); }
       catch(e){ $("joinErr").textContent="Couldn't send your entry. Check your connection and try again."; $("joinErr").hidden=false; }
       $("joinBtn").disabled=false; $("joinBtn").textContent="Enter the draw";
     });
