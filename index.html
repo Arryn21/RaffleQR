@@ -2,6 +2,12 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<!-- Content Security Policy: only this page's own scripts (by hash) and the two pinned libraries
+     may run, and the page may only talk to this website and the ntfy.sh relay.
+     If you edit anything inside a script block, its hash changes and the page stops working
+     until the hash below is updated. To get the new values, open the browser console on the
+     page: it names the blocked script and the sha256 it expects. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'sha256-BI8GTQ3GI8t5LWqE5yNDpLE6WZ42rWSkAfXmzIF5bcw=' 'sha256-e4IUknqOjjSy/Fzjm2nBDD9tf8GbqQ/8xxn7QKnb/sQ=' https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.js; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' blob: data:; connect-src 'self' https://ntfy.sh; worker-src blob:; object-src 'none'; base-uri 'none'; form-action 'self'">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Hall Raffle</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -81,6 +87,11 @@ label.chk{display:flex;gap:8px;align-items:center;color:var(--muted);font-size:.
 .winners li{display:flex;gap:10px;align-items:baseline}
 .empty{border:1px dashed var(--line);border-radius:10px;padding:18px;color:var(--muted);text-align:center}
 .notice{border-radius:10px;padding:12px 14px;background:var(--accent-soft);font-size:.92rem}
+#confirmDlg{border:1px solid var(--line);border-radius:16px;background:var(--surface);color:var(--ink);padding:24px;width:min(460px,calc(100vw - 32px));box-shadow:0 24px 64px rgba(8,10,20,.35)}
+#confirmDlg::backdrop{background:rgba(8,10,20,.55)}
+#confirmDlg h2{font-size:1.15rem;margin-bottom:10px}
+#confirmDlg p{margin:0 0 22px;line-height:1.55}
+.dlg-actions{justify-content:flex-end}
 details summary{cursor:pointer;font-weight:600}
 /* attendee ticket */
 .ticket{max-width:440px;margin:0 auto;width:100%;background:var(--surface);border:1px solid var(--line);border-radius:18px;overflow:hidden}
@@ -166,6 +177,9 @@ a.btnlink{display:block;text-align:center;text-decoration:none;border-radius:10p
           <div style="display:flex;flex-direction:column;gap:10px;margin-top:10px">
             <label class="small" for="titleInput">Event name (shown on phones too)</label>
             <input type="text" id="titleInput" maxlength="60" placeholder="Hall Raffle">
+            <label class="small" for="termInput">What you call it (shown on phones too)</label>
+            <input type="text" id="termInput" maxlength="30" list="termList" placeholder="raffle" autocomplete="off">
+            <datalist id="termList"><option value="raffle"><option value="opportunity drawing"><option value="drawing"><option value="prize draw"><option value="giveaway"></datalist>
             <label class="small" for="orgEmail">Your email for prize claims (winners' phones get this so they can email you)</label>
             <input type="email" id="orgEmail" maxlength="80" placeholder="you@example.com" autocomplete="email">
             <div class="row"><button id="saveSettings" class="primary">Save</button><span class="small" id="settingsMsg"></span></div>
@@ -179,9 +193,9 @@ a.btnlink{display:block;text-align:center;text-decoration:none;border-radius:10p
             <span class="small" id="logoMsg">PNG, JPG or SVG. Shows on this screen and on phones.</span>
             <label class="small" for="joinLink">Join link</label>
             <input type="text" id="joinLink" readonly>
-            <label class="small" for="hostLink">Host link (open this on another laptop to run the same raffle)</label>
+            <label class="small" for="hostLink" data-tt="Host link (open this on another laptop to run the same {one})">Host link (open this on another laptop to run the same raffle)</label>
             <input type="text" id="hostLink" readonly>
-            <button class="link" id="newRaffle" style="align-self:start;padding-left:0">Start a new raffle with a fresh QR code</button>
+            <button class="link" id="newRaffle" style="align-self:start;padding-left:0" data-tt="Start a new {one} with a fresh QR code">Start a new raffle with a fresh QR code</button>
           </div>
         </details>
       </div>
@@ -287,10 +301,6 @@ a.btnlink{display:block;text-align:center;text-decoration:none;border-radius:10p
           <button class="danger" id="resetAll">Reset everything</button>
         </div>
       </div>
-      <div class="notice" id="confirmBar" hidden>
-        <span id="confirmText"></span>
-        <div class="row" style="margin-top:8px"><button class="primary" id="confirmYes">Yes, clear</button><button id="confirmNo">Cancel</button></div>
-      </div>
       <div class="notice" id="resetDone" hidden></div>
       <ul class="roll" id="roll"></ul>
       <div class="empty" id="rollEmpty">No entries yet. Put the QR code on screen, or add names below.</div>
@@ -304,22 +314,41 @@ a.btnlink{display:block;text-align:center;text-decoration:none;border-radius:10p
       </details>
     </div>
 
-    <div class="panel" style="margin-top:24px" id="historyPanel">
-      <div class="top"><h2>Past raffles</h2>
-        <div class="row">
+    <!-- hidden until the page knows whether this browser may see past drawings -->
+    <div class="panel" style="margin-top:24px" id="historyPanel" hidden>
+      <div class="top"><h2 data-tt="Past {many}">Past raffles</h2>
+        <div class="row" id="histTools">
           <button id="histCsv">Download all as CSV</button>
           <button id="histBackup">Back up history</button>
           <button id="histRestoreBtn">Restore a backup</button>
           <input type="file" id="histRestore" accept="application/json,.json" hidden>
         </div>
       </div>
-      <div class="small" id="histMsg">Every raffle run on this laptop is saved here automatically, including the one running now. It lives in this browser only, so download a backup after each event.</div>
-      <div class="notice" id="histConfirm" hidden>
-        <span id="histConfirmText"></span>
-        <div class="row" style="margin-top:8px"><button class="primary" id="histYes">Delete</button><button id="histNo">Cancel</button></div>
+      <div class="small" id="histWhere"></div>
+      <div id="histBody">
+        <div class="row" id="histImportRow" hidden><button id="histImport"></button></div>
+        <div class="small" id="histMsg"></div>
+        <ul class="history" id="histList"></ul>
+        <div class="empty" id="histEmpty" data-tt="No {many} saved yet. {A} {one} is added here as soon as the first person enters.">No raffles saved yet. A raffle is added here as soon as the first person enters.</div>
       </div>
-      <ul class="history" id="histList"></ul>
-      <div class="empty" id="histEmpty">No raffles saved yet. A raffle is added here as soon as the first person enters.</div>
+    </div>
+  </section>
+
+  <!-- confirmation popup for resets and deletes -->
+  <dialog id="confirmDlg" aria-labelledby="confirmTitle" aria-describedby="confirmText">
+    <form method="dialog">
+      <h2 id="confirmTitle"></h2>
+      <p id="confirmText"></p>
+      <div class="row dlg-actions"><button value="no" id="confirmNo">Cancel</button><button value="yes" class="primary" id="confirmYes">Yes</button></div>
+    </form>
+  </dialog>
+
+  <!-- GATE: shown instead of either view when this browser isn't allowed in, or the link is bad -->
+  <section id="gateView" hidden>
+    <div class="panel" style="max-width:520px;margin:48px auto;text-align:center;align-items:center">
+      <h2 id="gateTitle"></h2>
+      <p class="small" id="gateText" style="margin:0"></p>
+      <a class="primary btnlink" id="gateAction" style="padding:10px 22px" hidden></a>
     </div>
   </section>
 
@@ -333,7 +362,7 @@ a.btnlink{display:block;text-align:center;text-decoration:none;border-radius:10p
       </div>
       <div class="perf"></div>
       <div class="ticket-body">
-        <div class="notice" id="resetNote" hidden>The raffle was reset. Enter your name again to be in the new draw.</div>
+        <div class="notice" id="resetNote" hidden data-tt="The {one} was reset. Enter your name again to be in the new draw.">The raffle was reset. Enter your name again to be in the new draw.</div>
         <form id="joinForm" style="display:flex;flex-direction:column;gap:12px">
           <label for="nameInput" style="font-weight:600">Your name</label>
           <input type="text" id="nameInput" maxlength="40" autocomplete="name" placeholder="First and last name" required>
@@ -365,9 +394,16 @@ a.btnlink{display:block;text-align:center;text-decoration:none;border-radius:10p
   <footer class="credit">Made by Vishal with <span class="heart" role="img" aria-label="love">&#9829;</span></footer>
 </div>
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" integrity="sha384-3zSEDfvllQohrq0PHL1fOXJuC/jSOO34H46t6UQfobFOmxE5BpjjaIJY5F2/bMnU" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.js" integrity="sha384-/Ko/tqVwPYurnBe+Mj8WWw+39WmyOZn/kU+neqXn4hRxGI575k07mB/hIekAT51+" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
 <script>
+/* Don't run inside another site's frame: a hidden frame could trick a host into clicking
+   Reset or Delete (clickjacking). Framing by this same website is still allowed. */
+(function(){
+  if(window.top===window.self) return;
+  let same=false; try{ same=window.top.location.origin===location.origin; }catch(_){}
+  if(!same){ document.documentElement.style.display="none"; window.__raffleqrFramed=true; }
+})();
 /* Sound + confetti for Hall Raffle. Everything is synthesized with Web Audio,
    so there are no audio files to host. Browsers only allow sound after a tap
    or click, so Sound.unlock() runs on the first pointer press. */
@@ -512,6 +548,7 @@ window.MusicStore = {
 </script>
 <script>
 (function(){
+  if(window.__raffleqrFramed) return;   // framed by another site: the page stays blank and does nothing
   /* No-login relay: ntfy.sh. Phones POST entries to a random topic; the host
      board listens to that topic. Winners and the event name go out on a
      second topic so phones can show them. Messages stay on ntfy for 12 hours;
@@ -525,6 +562,27 @@ window.MusicStore = {
   };
   function cleanN(s,n){ return String(s||"").replace(/[\u0000-\u001f\u007f]/g,"").replace(/\s+/g," ").trim().slice(0,n); }
   function clean(s){ return cleanN(s,40); }
+
+  /* What the event is called on screen: "raffle" by default. A site can set its own
+     word once in the page, <meta name="raffleqr-term" content="opportunity drawing">,
+     and the host can change it under Event settings. Phones get it with each update.
+     Text uses {one} {One} {many} {Many}, and {a} for "a"/"an". */
+  const termMeta=document.querySelector('meta[name="raffleqr-term"]');
+  const DEFAULT_TERM=cleanTerm(termMeta&&termMeta.content)||"raffle";
+  let term=DEFAULT_TERM;
+  function cleanTerm(w){ return cleanN(w,30).toLowerCase().replace(/[^\p{L}\p{N} '-]/gu,"").trim(); }
+  function plural(w){ return /(s|x|z|ch|sh)$/.test(w)?w+"es":w+"s"; }
+  function cap(s){ return s.charAt(0).toUpperCase()+s.slice(1); }
+  function tt(s){
+    const many=plural(term);
+    const a=/^[aeiou]/.test(term)?"an":"a";
+    return s.replace(/\{(a|A|one|One|many|Many)\}/g,(_,k)=>k==="one"?term:k==="One"?cap(term):k==="many"?many:k==="Many"?cap(many):k==="A"?cap(a):a);
+  }
+  function setTerm(w){
+    term=cleanTerm(w)||DEFAULT_TERM;
+    document.querySelectorAll("[data-tt]").forEach(el=>{ el.textContent=tt(el.dataset.tt); });
+    $("termInput").placeholder=DEFAULT_TERM;
+  }
   function validEmail(e){ return typeof e==="string" && e.length<=80 && /^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$/.test(e); }
   /* Claim codes: the phone keeps its code and only ever sends a salted hash
      through the relay, so reading the relay doesn't reveal anyone's code. */
@@ -537,6 +595,132 @@ window.MusicStore = {
   function rid(n){ const a=new Uint8Array(n); crypto.getRandomValues(a); return Array.from(a,b=>"abcdefghjkmnpqrstuvwxyz23456789"[b%31]).join(""); }
   function randInt(n){ const a=new Uint32Array(1); crypto.getRandomValues(a); return a[0]%n; }
   function validTopic(t){ return /^hallraffle-[a-z0-9]{12,32}$/.test(t||""); }
+
+  /* ---- keys: the relay is public, so the host signs what it sends and phones encrypt what they send ----
+     Anyone can read or post to an ntfy topic, and the topic is printed in the QR code.
+     So each raffle has two key pairs, made on the host laptop:
+       sig  (ECDSA P-256): the host signs every winner/state/logo message; phones drop anything unsigned.
+       enc  (ECDH P-256):  phones encrypt their entry (name, claim-code hash) to the host;
+                           only the host laptop can read who entered.
+     The public halves travel in the QR link after "#", which browsers never send to a server.
+     The private halves stay in this laptop's storage, or in the private host link (also after "#"). */
+  const subtle=crypto.subtle, te=s=>new TextEncoder().encode(s);
+  function b64u(buf){ let s=""; new Uint8Array(buf).forEach(b=>s+=String.fromCharCode(b)); return btoa(s).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,""); }
+  function unb64u(s){ s=String(s||"").replace(/-/g,"+").replace(/_/g,"/"); const bin=atob(s+"===".slice((s.length+3)%4)); return Uint8Array.from(bin,c=>c.charCodeAt(0)); }
+  const B64U=/^[A-Za-z0-9_-]+$/;
+  /* raw P-256 public key (65 bytes) from a private JWK */
+  function rawPub(jwk){ const x=unb64u(jwk.x), y=unb64u(jwk.y), r=new Uint8Array(65); r[0]=4; r.set(x,1); r.set(y,33); return r; }
+  function validPrivJwk(j){ return j && j.kty==="EC" && j.crv==="P-256" && [j.x,j.y,j.d].every(v=>typeof v==="string"&&B64U.test(v)&&v.length===43); }
+  async function newHostKeys(){
+    const sig=await subtle.generateKey({name:"ECDSA",namedCurve:"P-256"},true,["sign","verify"]);
+    const enc=await subtle.generateKey({name:"ECDH",namedCurve:"P-256"},true,["deriveBits"]);
+    const strip=j=>({kty:j.kty,crv:j.crv,x:j.x,y:j.y,d:j.d});
+    return { sig:strip(await subtle.exportKey("jwk",sig.privateKey)), enc:strip(await subtle.exportKey("jwk",enc.privateKey)) };
+  }
+  /* "#k=<sig>.<enc>" in the join link: the two raw public keys */
+  function pubTag(keys){ return b64u(rawPub(keys.sig))+"."+b64u(rawPub(keys.enc)); }
+  async function importPubTag(tag){
+    const p=String(tag||"").split(".");
+    if(p.length!==2 || !p.every(s=>B64U.test(s)&&s.length===87)) throw new Error("bad key");
+    return {
+      sig: await subtle.importKey("raw",unb64u(p[0]),{name:"ECDSA",namedCurve:"P-256"},false,["verify"]),
+      enc: await subtle.importKey("raw",unb64u(p[1]),{name:"ECDH",namedCurve:"P-256"},false,[])
+    };
+  }
+  async function entryKey(bits,topic){
+    const hk=await subtle.importKey("raw",bits,"HKDF",false,["deriveKey"]);
+    return subtle.deriveKey({name:"HKDF",hash:"SHA-256",salt:te(topic),info:te("raffleqr-entry-v1")},hk,{name:"AES-GCM",length:256},false,["encrypt","decrypt"]);
+  }
+  /* phone side: seal an entry so only the host can open it */
+  async function sealEntry(encPub,topic,obj){
+    const eph=await subtle.generateKey({name:"ECDH",namedCurve:"P-256"},true,["deriveBits"]);
+    const key=await entryKey(await subtle.deriveBits({name:"ECDH",public:encPub},eph.privateKey,256),topic);
+    const iv=crypto.getRandomValues(new Uint8Array(12));
+    const c=await subtle.encrypt({name:"AES-GCM",iv},key,te(JSON.stringify(obj)));
+    return {k:"e",epk:b64u(await subtle.exportKey("raw",eph.publicKey)),iv:b64u(iv),c:b64u(c)};
+  }
+  /* host side: open it; null if it was not sealed to this raffle's key */
+  async function openEntry(encPriv,topic,b){
+    try{
+      if(b.k!=="e"||!B64U.test(b.epk||"")||b.epk.length!==87||!B64U.test(b.iv||"")||!B64U.test(b.c||"")||b.c.length>2000) return null;
+      const epk=await subtle.importKey("raw",unb64u(b.epk),{name:"ECDH",namedCurve:"P-256"},false,[]);
+      const key=await entryKey(await subtle.deriveBits({name:"ECDH",public:epk},encPriv,256),topic);
+      const o=JSON.parse(new TextDecoder().decode(await subtle.decrypt({name:"AES-GCM",iv:unb64u(b.iv)},key,unb64u(b.c))));
+      return o&&typeof o==="object"?o:null;
+    }catch(_){ return null; }
+  }
+  /* host side: sign a message for phones. ts lets phones ignore replays of older messages. */
+  async function signMsg(sigPriv,obj){
+    const p=JSON.stringify(Object.assign({},obj,{ts:Date.now()}));
+    return {p,s:b64u(await subtle.sign({name:"ECDSA",hash:"SHA-256"},sigPriv,te(p)))};
+  }
+  /* phone side: the message, or null if the signature doesn't check out */
+  async function verifyMsg(sigPub,b){
+    try{
+      if(typeof b.p!=="string"||typeof b.s!=="string"||!B64U.test(b.s)||b.s.length!==86) return null;
+      if(!(await subtle.verify({name:"ECDSA",hash:"SHA-256"},sigPub,unb64u(b.s),te(b.p)))) return null;
+      const o=JSON.parse(b.p); return o&&typeof o==="object"&&Number.isFinite(o.ts)?o:null;
+    }catch(_){ return null; }
+  }
+  /* the fragment after "#": k=<public keys> on phones, s=<private keys> in the host link */
+  const frag=new URLSearchParams(location.hash.slice(1));
+
+  /* ---- the website: is this page on a WordPress site running the RaffleQR History plugin? ----
+     If it is, only signed-in staff can run drawings here, and phones only accept drawings
+     whose key staff registered, so nobody can run a lookalike drawing on the site's own address.
+     If WordPress lives in a subfolder, point the page at it (same site only):
+     <meta name="raffleqr-wordpress" content="https://example.org/blog"> */
+  const wpMeta=document.querySelector('meta[name="raffleqr-wordpress"]');
+  const WP_ROOT=((wpMeta&&wpMeta.content)||location.origin).replace(/\/+$/,"");
+  const bust=u=>u+(u.includes("?")?"&":"?")+"_="+Date.now();
+  let wpApi;          // undefined: not checked yet; null: no plugin here; string: the plugin's REST base
+  let wpNonce=null;
+  /* Resolves to the REST base or null. Throws if the website didn't answer at all,
+     so callers fail closed instead of treating "offline" as "no plugin". */
+  async function findApi(){
+    if(wpApi!==undefined) return wpApi;
+    if(location.protocol==="file:") return wpApi=null;
+    let answered=false;
+    for(const b of [WP_ROOT+"/wp-json/raffleqr/v1",WP_ROOT+"/?rest_route=/raffleqr/v1"]){
+      try{
+        const r=await fetch(bust(b+"/status"),{credentials:"omit",cache:"no-store"}); answered=true;
+        if(r.ok){ const j=await r.json(); if(j&&j.plugin==="raffleqr") return wpApi=b; }
+      }catch(_){}
+    }
+    if(!answered) throw new Error("site unreachable");
+    return wpApi=null;
+  }
+  async function getNonce(){
+    wpNonce=null;
+    try{
+      const r=await fetch(WP_ROOT+"/wp-admin/admin-ajax.php?action=rest-nonce",{credentials:"same-origin",cache:"no-store"});
+      const t=(await r.text()).trim(); if(r.ok&&/^[0-9a-f]{10}$/.test(t)) wpNonce=t;
+    }catch(_){}
+    return wpNonce;
+  }
+  /* {signedIn, canManage}, or null if the website didn't answer */
+  async function wpStatus(){
+    if(!wpNonce) return {signedIn:false,canManage:false};
+    try{ const r=await fetch(bust(wpApi+"/status"),{headers:{"X-WP-Nonce":wpNonce},credentials:"same-origin",cache:"no-store"}); return await r.json(); }
+    catch(_){ return null; }
+  }
+  const signInUrl=()=>WP_ROOT+"/wp-login.php?redirect_to="+encodeURIComponent(location.href);
+
+  /* Full-page notice in place of the host or phone view. kind: signin | noaccess | offline | badlink | foreign */
+  function showGate(kind){
+    const t={
+      signin:[tt("Sign in to run {a} {one}"),tt("On this website, only signed-in staff can run {a} {one}."),"Sign in"],
+      noaccess:[tt("Your account can't run {many} here"),"Ask a site admin to give your account Editor access, then refresh this page.",""],
+      offline:["Couldn't reach the website","Check the connection, then refresh this page.","Refresh"],
+      badlink:["This link is incomplete","Scan the QR code on the screen again. If it still doesn't work, ask at the front.",""],
+      foreign:[tt("This QR code isn't from this website"),tt("This {one} wasn't started by this website's staff, so it's blocked here. Ask at the front for the right QR code."),""]
+    }[kind];
+    $("hostView").hidden=$("joinView").hidden=true; $("hostTopActions").hidden=true;
+    $("gateTitle").textContent=t[0]; $("gateText").textContent=t[1];
+    const a=$("gateAction"); a.hidden=!t[2]; a.textContent=t[2];
+    a.href = kind==="signin" ? signInUrl() : location.href;
+    $("gateView").hidden=false;
+  }
   function base(){ return location.origin + location.pathname; }
   async function post(topic, obj){
     const r = await fetch(RELAY+topic,{method:"POST",body:JSON.stringify(obj)});
@@ -561,17 +745,67 @@ window.MusicStore = {
   if(location.protocol==="file:") $("fileWarn").hidden=false;
   $("fullscreenBtn").onclick=()=>{ (document.documentElement.requestFullscreen||function(){}).call(document.documentElement); };
 
+  setTerm(DEFAULT_TERM);
   const joinTopic = params.get("t");
   const hostTopic = params.get("host");
-  if(validTopic(joinTopic)) attendee(joinTopic); else host(validTopic(hostTopic)?hostTopic:null);
+  if(validTopic(joinTopic)){ $("hostTopActions").hidden=true; $("eyebrow").dataset.tt="Live {one}"; setTerm(term); startAttendee(joinTopic); }
+  else startHost(validTopic(hostTopic)?hostTopic:null);
+
+  async function startHost(fromLink){
+    // a host link carries this raffle's private keys after "#s="; without them it's ignored
+    let linkKeys=null;
+    if(fromLink){
+      try{ const j=JSON.parse(new TextDecoder().decode(unb64u(frag.get("s")))); if(validPrivJwk(j.sig)&&validPrivJwk(j.enc)) linkKeys={sig:j.sig,enc:j.enc}; }catch(_){}
+      history.replaceState(null,"",base());   // keep the private keys out of the address bar
+      if(!linkKeys) fromLink=null;
+    }
+    let topic=fromLink||store.get("raffle.topic",null);
+    if(!validTopic(topic)) topic="hallraffle-"+rid(16);
+    const keysKey="raffle."+topic+".keys";
+    let keys=linkKeys||store.get(keysKey,null);
+    if(!keys||!validPrivJwk(keys.sig)||!validPrivJwk(keys.enc)) keys=await newHostKeys();
+    let api;
+    try{ api=await findApi(); }catch(_){ return showGate("offline"); }
+    if(api){
+      // staff-only site: no host screen until signed in, and phones learn this drawing is genuine
+      await getNonce(); const st=await wpStatus();
+      if(!st) return showGate("offline");
+      if(!st.canManage) return showGate(st.signedIn?"noaccess":"signin");
+      if(!(await registerEvent(topic,pubTag(keys)))) return showGate("offline");
+    }
+    store.set("raffle.topic",topic); store.set(keysKey,keys);
+    const ck={
+      sigPriv: await subtle.importKey("jwk",keys.sig,{name:"ECDSA",namedCurve:"P-256"},false,["sign"]),
+      encPriv: await subtle.importKey("jwk",keys.enc,{name:"ECDH",namedCurve:"P-256"},false,["deriveBits"]),
+      pub: await importPubTag(pubTag(keys))
+    };
+    host(topic,keys,ck);
+  }
+  async function registerEvent(topic,key){
+    try{
+      const r=await fetch(wpApi+"/events/"+topic,{method:"POST",headers:{"X-WP-Nonce":wpNonce,"Content-Type":"application/json"},credentials:"same-origin",cache:"no-store",body:JSON.stringify({key})});
+      return r.ok;
+    }catch(_){ return false; }
+  }
+  async function startAttendee(topic){
+    const tag=frag.get("k"); let pub;
+    try{ pub=await importPubTag(tag); }catch(_){ return showGate("badlink"); }
+    let api;
+    try{ api=await findApi(); }catch(_){ return showGate("offline"); }
+    if(api){
+      // on a staff-only site, only drawings staff registered here are shown
+      try{
+        let u=api+"/events/"+topic; u+=(u.includes("?")?"&":"?")+"key="+encodeURIComponent(tag);
+        const j=await (await fetch(bust(u),{credentials:"omit",cache:"no-store"})).json();
+        if(!(j&&j.valid===true)) return showGate("foreign");
+      }catch(_){ return showGate("offline"); }
+    }
+    attendee(topic,pub);
+  }
 
   /* ================= HOST ================= */
-  function host(fromLink){
+  function host(topic,keys,ck){
     $("hostView").hidden=false;
-    let topic = fromLink || store.get("raffle.topic",null);
-    if(!validTopic(topic)){ topic="hallraffle-"+rid(16); }
-    store.set("raffle.topic",topic);
-    if(fromLink) history.replaceState(null,"",base());
     const K = k => "raffle."+topic+"."+k;
     let entries = store.get(K("entries"),{});   // deviceId -> {name, at}
     let removed = store.get(K("removed"),{});   // deviceId -> true
@@ -587,6 +821,8 @@ window.MusicStore = {
     let adopting = !round;            // no round saved here: pick up the one already announced, if any
     if(!round) round = rid(8);
     let orgEmail = store.get("raffle.orgEmail","");   // kept across raffles on this laptop
+    const savedTerm = store.get("raffle.term","");    // also kept on this laptop; empty = the page's default
+    $("termInput").value = typeof savedTerm==="string" ? savedTerm : ""; setTerm(savedTerm);
     let rolling=false;
     function save(){ store.set(K("entries"),entries); store.set(K("removed"),removed); store.set(K("winners"),winners); store.set(K("title"),title); store.set(K("repeat"),repeatWins); store.set(K("dedupe"),dedupe); store.set(K("epoch"),epoch); store.set(K("round"),round); scheduleHistory(); }
     $("orgEmail").value=orgEmail;
@@ -599,25 +835,29 @@ window.MusicStore = {
     /* "Priya  Shah", "priya shah", "PRIYA SHAH." all match. */
     function nameKey(n){ return String(n).normalize("NFKD").replace(/[̀-ͯ]/g,"").toLowerCase().replace(/[^\p{L}\p{N}]+/gu," ").trim(); }
 
-    const joinUrl = base()+"?t="+topic, hostUrl = base()+"?host="+topic;
+    // public keys ride in the QR link; the host link carries the private keys, so it must stay private
+    const joinUrl = base()+"?t="+topic+"#k="+pubTag(keys), hostUrl = base()+"?host="+topic+"#s="+b64u(te(JSON.stringify(keys)));
     $("joinLink").value=joinUrl; $("hostLink").value=hostUrl; $("titleInput").value=title;
     if(typeof QRCode!=="undefined") new QRCode($("qr"),{text:joinUrl,width:600,height:600,colorDark:"#151a2b",colorLight:"#ffffff",correctLevel:QRCode.CorrectLevel.M});
     else $("qr").textContent="Open this link on your phone: "+joinUrl;
 
     let hostLive=false; setTimeout(()=>hostLive=true,2500); // don't ding for the replay of earlier entries
-    listen(topic,(b,at)=>{
-      if(b.k==="entry"){
-        const id=String(b.d||"").slice(0,40), name=clean(b.n);
-        if(!id||!name) return;
-        const prev=entries[id];
-        if(prev && (prev.at||0)>at) return;
-        if(!prev && hostLive && fx.blip) Sound.blip();
-        const h = (typeof b.h==="string" && /^[0-9a-f]{16}$/.test(b.h)) ? b.h : (prev&&prev.h) || "";
-        const r = (typeof b.r==="string" && /^[a-z0-9]{8}$/.test(b.r)) ? b.r : "none";
-        const sameRound = prev && prev.r===r;
-        entries[id]={name, at, first: sameRound?prev.first:at, h, r};
-        save(); render();
-      } else if(b.k==="title"){ /* own echo */ }
+    const MAX_ENTRIES=5000;   // the relay is public: a flood of junk entries can't fill this laptop's storage
+    listen(topic,async(raw,at)=>{
+      const b=await openEntry(ck.encPriv,topic,raw); if(!b) return;   // not sealed to this raffle's key
+      const id=typeof b.d==="string"&&/^d-[a-z0-9]{14}$/.test(b.d)?b.d:"", name=clean(b.n);
+      if(!id||!name) return;
+      const prev=entries[id];
+      if(!prev && Object.keys(entries).length>=MAX_ENTRIES) return;
+      if(prev && (prev.at||0)>at) return;
+      if(!prev && hostLive && fx.blip) Sound.blip();
+      const h = (typeof b.h==="string" && /^[0-9a-f]{16}$/.test(b.h)) ? b.h : (prev&&prev.h) || "";
+      const r = (typeof b.r==="string" && /^[a-z0-9]{8}$/.test(b.r)) ? b.r : "none";
+      // w: the phone's own random tag; winners are announced by this tag, never by device id
+      const w = (typeof b.w==="string" && /^[a-z0-9]{16}$/.test(b.w)) ? b.w : (prev&&prev.w) || "";
+      const sameRound = prev && prev.r===r;
+      entries[id]={name, at, first: sameRound?prev.first:at, h, r, w};
+      save(); render();
     }, ok=>{ $("connState").textContent = ok ? "Live: new entries appear instantly" : "Reconnecting…"; });
 
     /* Every entry, in arrival order; later entries with an already-seen name are marked dup. */
@@ -684,18 +924,25 @@ window.MusicStore = {
        the oldest are dropped from the message when the list gets long; phones
        remember their own wins, so nobody loses theirs. */
     function stateMsg(){
-      let ws=winners.map((w,i)=>({n:i+1,id:w.id,name:w.name,prize:w.prize||""}));
-      const mk=()=>({k:"state",title,confetti:fx.confetti,email:orgEmail,epoch,round,total:winners.length,winners:ws});
-      while(ws.length>1 && new TextEncoder().encode(JSON.stringify(mk())).length>3500) ws=ws.slice(1);
+      // w: the winning phone's random tag (device ids stay on this laptop)
+      let ws=winners.map((w,i)=>({n:i+1,w:(entries[w.id]&&entries[w.id].w)||"",name:w.name,prize:w.prize||""}));
+      const mk=()=>({k:"state",title,term,confetti:fx.confetti,email:orgEmail,epoch,round,total:winners.length,winners:ws});
+      // measured as it will be sent: signed, with the payload as an escaped string
+      const size=()=>te(JSON.stringify({p:JSON.stringify(Object.assign(mk(),{ts:Date.now()})),s:"x".repeat(86)})).length;
+      while(ws.length>1 && size()>3800) ws=ws.slice(1);
       return mk();
     }
-    function announce(){ if(adopting) return; post(topic+"-w",stateMsg()).catch(()=>{}); }
+    function sendSigned(obj){ return signMsg(ck.sigPriv,obj).then(m=>post(topic+"-w",m)).catch(()=>{}); }
+    function announce(){ if(adopting) return; sendSigned(stateMsg()); }
 
     /* A laptop opening the host link has no round yet: use the newest one this
        raffle already announced, so phones that joined stay counted. */
     if(adopting){
-      let latest=null;
-      listen(topic+"-w",b=>{ if(adopting && b.k==="state" && typeof b.round==="string" && /^[a-z0-9]{8}$/.test(b.round)) latest=b.round; });
+      let latest=null, latestTs=0;
+      listen(topic+"-w",async raw=>{
+        const b=await verifyMsg(ck.pub.sig,raw); if(!b) return;
+        if(adopting && b.k==="state" && b.ts>latestTs && typeof b.round==="string" && /^[a-z0-9]{8}$/.test(b.round)){ latest=b.round; latestTs=b.ts; }
+      });
       setTimeout(()=>{ if(latest) round=latest; adopting=false; save(); render(); announce(); }, 3000);
     }
 
@@ -755,17 +1002,27 @@ window.MusicStore = {
     };
 
     let pending=null;
-    function ask(text,fn,yes){ pending=fn; $("confirmText").textContent=text; $("confirmYes").textContent=yes||"Yes, clear"; $("confirmBar").hidden=false; $("resetDone").hidden=true; }
-    $("confirmNo").onclick=()=>{ pending=null; $("confirmBar").hidden=true; };
-    $("confirmYes").onclick=()=>{ const fn=pending; pending=null; $("confirmBar").hidden=true; fn&&fn(); };
-    $("resetAll").onclick=()=>ask("Reset everything? All "+all().length+" entries and "+winners.length+" winner"+(winners.length===1?"":"s")+" are cleared, and every phone goes back to the sign-up form. The QR code, event name, logo and sound settings stay the same, and this raffle is kept in Past raffles.",()=>{
+    /* Confirmations open as a popup over the page, wherever the button is. Cancel has
+       focus first, so Enter or Esc never wipes anything by accident. */
+    function ask(heading,text,fn,yes){
+      pending=fn; $("resetDone").hidden=true;
+      $("confirmTitle").textContent=heading; $("confirmText").textContent=text; $("confirmYes").textContent=yes;
+      const d=$("confirmDlg"); d.returnValue="";
+      if(typeof d.showModal==="function"){ d.showModal(); $("confirmNo").focus(); }
+      else if(confirm(heading+"\n\n"+text)){ pending=null; fn(); }   // very old browsers
+    }
+    $("confirmDlg").addEventListener("close",()=>{ const fn=pending; pending=null; if($("confirmDlg").returnValue==="yes"&&fn) fn(); });
+    // a click on the dimmed backdrop cancels
+    $("confirmDlg").addEventListener("click",e=>{ if(e.target===$("confirmDlg")) $("confirmDlg").close(""); });
+    const keptNote=()=>Cloud.keeps()?tt(" This {one} stays in Past {many}."):"";
+    $("resetAll").onclick=()=>ask("Reset everything?","All "+all().length+" entries and "+winners.length+" winner"+(winners.length===1?"":"s")+" are cleared, and every phone goes back to the sign-up form. The QR code, event name, logo and sound settings stay the same."+keptNote(),()=>{
       flushHistory(); round=rid(8); epoch=rid(8); entries={}; removed={}; winners=[];
       save(); render(); announce();
-      $("resetDone").textContent="Raffle reset. Phones that are still open will show the sign-up form again in a few seconds.";
+      $("resetDone").textContent=tt("{One} reset. Phones that are still open will show the sign-up form again in a few seconds.");
       $("resetDone").hidden=false;
     },"Yes, reset everything");
-    $("resetWinners").onclick=()=>ask("Clear the winner list? Everyone goes back in the pool. These winners stay in Past raffles.",()=>{ flushHistory(); winners=[]; epoch=rid(8); save(); render(); announce(); });
-    $("newRaffle").onclick=()=>ask("Start a new raffle? The QR code changes and this list starts empty. This raffle stays in Past raffles.",()=>{ flushHistory(); store.set("raffle.topic","hallraffle-"+rid(16)); location.replace(base()); });
+    $("resetWinners").onclick=()=>ask("Clear the winner list?","Everyone goes back in the pool."+(Cloud.keeps()?tt(" These winners stay in Past {many}."):""),()=>{ flushHistory(); winners=[]; epoch=rid(8); save(); render(); announce(); },"Yes, clear winners");
+    $("newRaffle").onclick=()=>ask(tt("Start a new {one}?"),"The QR code changes and the entry list starts empty. Phones need to scan the new code."+keptNote(),()=>{ flushHistory(); localStorage.removeItem(K("keys")); store.set("raffle.topic","hallraffle-"+rid(16)); location.replace(base()); },tt("Yes, start a new {one}"));
 
     $("addBulk").onclick=()=>{
       const names=$("bulk").value.split(/\r?\n/).map(clean).filter(Boolean);
@@ -777,7 +1034,8 @@ window.MusicStore = {
       const em=$("orgEmail").value.trim();
       if(em && !validEmail(em)){ $("settingsMsg").textContent="That email doesn't look right."; return; }
       orgEmail=em; store.set("raffle.orgEmail",orgEmail);
-      title=cleanN($("titleInput").value,60)||"Hall Raffle"; save(); render(); announce(); $("settingsMsg").textContent="Saved.";
+      const w=cleanTerm($("termInput").value); store.set("raffle.term",w); setTerm(w); $("termInput").value=w;
+      title=cleanN($("titleInput").value,60)||"Hall Raffle"; save(); render(); announce(); renderHistory(); $("settingsMsg").textContent="Saved.";
     };
 
     /* ---- winners: copy, CSV, claim check ---- */
@@ -825,7 +1083,7 @@ window.MusicStore = {
       ["eventLogo","logoPreview"].forEach(id=>{ $(id).hidden=!has; if(has) $(id).src=logo.big; });
       $("logoRemove").hidden=!has; $("logoBtn").textContent = has ? "Replace logo" : "Upload logo";
     }
-    function announceLogo(){ post(topic+"-w",{k:"logo",data: logo&&logo.small ? logo.small : ""}).catch(()=>{}); }
+    function announceLogo(){ sendSigned({k:"logo",data: logo&&logo.small ? logo.small : ""}); }
     function loadImage(file){ return new Promise((res,rej)=>{ const u=URL.createObjectURL(file), im=new Image(); im.onload=()=>res(im); im.onerror=()=>rej(new Error("bad image")); im.src=u; }); }
     function shrink(im, max, type, q, bg){
       const w=im.naturalWidth||im.width||max, h=im.naturalHeight||im.height||max, s=Math.min(1,max/Math.max(w,h));
@@ -860,12 +1118,157 @@ window.MusicStore = {
 
     /* ---- past raffles: one record per round + winner list, kept in this browser ---- */
     var histTimer=null;   // var: save() can call scheduleHistory() before this line runs
-    const HKEY="raffle.history", HMAX=300;
+    const LOCAL_HKEY="raffle.history", HMAX=300;
+    let HKEY=LOCAL_HKEY;   // switches to the website's copy when Cloud is on
     function loadHistory(){ const h=store.get(HKEY,[]); return Array.isArray(h)?h.filter(r=>r&&typeof r.id==="string"):[]; }
-    function writeHistory(h){
-      try{ localStorage.setItem(HKEY,JSON.stringify(h.slice(0,HMAX))); return true; }
-      catch(_){ $("histMsg").textContent="This browser's storage is full. Download a backup, then delete some old raffles."; return false; }
+    /* changed: ids of records added or edited, so Cloud can send them to the website */
+    function writeHistory(h,changed){
+      try{ localStorage.setItem(HKEY,JSON.stringify(h.slice(0,HMAX))); }
+      catch(_){ $("histMsg").textContent=tt("This browser's storage is full. Download a backup, then delete some old {many}."); return false; }
+      if(changed&&changed.length) Cloud.changed(changed);
+      return true;
     }
+
+    /* ---- optional: keep past raffles in the website's database ----
+       On a WordPress site running the RaffleQR History plugin, an editor who is
+       signed in to the site gets one shared history, the same in every browser.
+       On that site, nobody else sees past drawings and none are kept in the
+       browser: entrants' names stay with the signed-in staff.
+       Anywhere else (GitHub Pages, no plugin) history stays in this browser, as
+       before. If WordPress lives in a subfolder, point the page at it:
+       <meta name="raffleqr-wordpress" content="https://example.org/blog">  (same site only)
+       Modes: pending (still checking), local, signin, noaccess, on. */
+    const Cloud=(()=>{
+      // findApi() already ran before this host screen opened, so wpApi is known here
+      const CLOUD_HKEY="raffle.history@"+WP_ROOT, DIRTY=CLOUD_HKEY+".dirty";
+      let mode="pending", pushFail=false, pullFail=false, detectFail=false, busy=false, again=false, timer=null, retry=null;
+      // the plugin's route only takes these characters; WordPress won't match them percent-encoded
+      const validId=id=>/^[A-Za-z0-9:_-]{1,100}$/.test(id);
+
+      async function call(method,path,body,retried){
+        const h={"X-WP-Nonce":wpNonce};
+        if(body!==undefined) h["Content-Type"]="application/json";
+        if(method!=="GET") h["X-HTTP-Method-Override"]=method;   // some hosts block PUT and DELETE; WordPress reads this header on POST
+        let u=wpApi+path; if(method==="GET") u=bust(u);
+        const r=await fetch(u,{method:method==="GET"?"GET":"POST",headers:h,credentials:"same-origin",cache:"no-store",body:body===undefined?undefined:JSON.stringify(body)});
+        if((r.status===401||r.status===403)&&!retried){
+          // nonces expire after about a day; a laptop left open at an event needs a fresh one
+          if(await getNonce()) return call(method,path,body,true);
+        }
+        if(r.status===401||r.status===403){ detect(); throw new Error("signed out"); }
+        if(!r.ok) throw new Error("HTTP "+r.status);
+        return r.json();
+      }
+      async function detect(){
+        if(!wpApi) return setMode("local");
+        if(!(await getNonce())) return setMode("signin");
+        const j=await wpStatus();
+        if(j){ detectFail=false; return setMode(j.canManage?"on":(j.signedIn?"noaccess":"signin")); }
+        // the website didn't answer: keep what we have and ask again shortly
+        detectFail=true; clearTimeout(retry); retry=setTimeout(detect,15*1000);
+        return setMode(mode);
+      }
+      function setMode(m){
+        const was=mode; mode=m;
+        if(m==="on"&&was!=="on"){
+          HKEY=CLOUD_HKEY; flushHistory();   // the raffle running now goes to the website too
+          push(); pull();
+          clearInterval(timer); timer=setInterval(()=>{ push(); pull(); },60*1000);
+        }
+        if(m!=="on"&&was==="on"){ clearInterval(timer); HKEY=LOCAL_HKEY; }
+        if(m==="local"&&was!=="local") flushHistory();   // no website database: the browser keeps history, as before
+        if(m==="signin"||m==="noaccess"){
+          // signed out on a shared laptop: drop the website's list from this browser,
+          // except changes it hasn't received yet (they go up after the next sign-in)
+          const d=store.get(DIRTY,{}), keep=store.get(CLOUD_HKEY,[]);
+          const unsent=Array.isArray(keep)?keep.filter(r=>r&&r.id in d):[];
+          if(unsent.length) store.set(CLOUD_HKEY,unsent); else localStorage.removeItem(CLOUD_HKEY);
+          openIds.clear(); $("histList").textContent="";
+        }
+        showStatus(); return m;
+      }
+      function changed(ids){
+        if(mode!=="on") return;
+        const d=store.get(DIRTY,{}), h=loadHistory();
+        ids.forEach(id=>{ const r=h.find(x=>x.id===id); if(r) d[id]=r.updatedAt||0; });
+        store.set(DIRTY,d); push();
+      }
+      async function push(){
+        if(mode!=="on") return;
+        if(busy){ again=true; return; }
+        busy=true;
+        try{
+          do{
+            again=false;
+            for(const [id,stamp] of Object.entries(store.get(DIRTY,{}))){
+              const rec=loadHistory().find(r=>r.id===id);
+              if(rec&&validId(id)){
+                const res=await call("PUT","/drawings/"+id,rec);
+                if(res&&res.stale&&res.drawing){   // another laptop saved a newer copy
+                  const h=loadHistory(), i=h.findIndex(r=>r.id===id); if(i>=0){ h[i]=res.drawing; store.set(HKEY,h); }
+                }
+              }
+              const d=store.get(DIRTY,{}); if(d[id]===stamp){ delete d[id]; store.set(DIRTY,d); }   // unless it changed again meanwhile
+            }
+          }while(again);
+          pushFail=false; showStatus();
+        }catch(_){ pushFail=true; showStatus(); }
+        finally{ busy=false; }
+      }
+      async function pull(){
+        if(mode!=="on") return;
+        try{
+          const j=await call("GET","/drawings");
+          const server=Array.isArray(j&&j.drawings)?j.drawings.filter(r=>r&&typeof r.id==="string"):[];
+          const dirty=store.get(DIRTY,{}), byId=new Map(server.map(r=>[r.id,r]));
+          // keep local edits the website hasn't received yet; drop anything deleted elsewhere
+          loadHistory().forEach(r=>{ if(r.id in dirty){ const s=byId.get(r.id); if(!s||(r.updatedAt||0)>=(s.updatedAt||0)) byId.set(r.id,r); } });
+          store.set(HKEY,[...byId.values()].sort((a,b)=>(b.startedAt||0)-(a.startedAt||0)).slice(0,HMAX));
+          renderHistory(); pullFail=false; showStatus();
+        }catch(_){ pullFail=true; showStatus(); }
+      }
+      async function remove(id){
+        if(validId(id)) await call("DELETE","/drawings/"+id);
+        const d=store.get(DIRTY,{}); delete d[id]; store.set(DIRTY,d);
+      }
+      /* drawings this browser kept before the website was connected */
+      function browserOnly(){
+        const onSite=new Set(loadHistory().map(r=>r.id)), h=store.get(LOCAL_HKEY,[]);
+        return (Array.isArray(h)?h:[]).filter(r=>r&&typeof r.id==="string"&&!onSite.has(r.id));
+      }
+      function offerMove(){
+        const n=mode==="on"?browserOnly().length:0;
+        $("histImportRow").hidden=!n;
+        if(n) $("histImport").textContent=n===1?tt("Move 1 {one} from this browser to the website"):tt("Move "+n+" {many} from this browser to the website");
+      }
+      $("histImport").onclick=()=>{
+        const extra=browserOnly(); if(!extra.length) return;
+        const h=loadHistory().concat(extra).sort((a,b)=>(b.startedAt||0)-(a.startedAt||0));
+        if(!writeHistory(h,extra.map(r=>r.id))) return;
+        // they now wait in the website's queue, so this browser's own copy can go
+        localStorage.removeItem(LOCAL_HKEY);
+        renderHistory(); offerMove();
+        $("histMsg").textContent=extra.length===1?tt("Moved 1 {one}. It's on its way to the website."):tt("Moved "+extra.length+" {many}. They're on their way to the website.");
+      };
+      function showStatus(){
+        // not signed in (or no access) on a staff-only site: no panel, no hint that one exists
+        const full=mode==="local"||mode==="on";
+        $("historyPanel").hidden=!full;
+        if(!full){ $("histList").textContent=""; $("histWhere").textContent=""; return; }
+        const el=$("histWhere"); el.textContent="";
+        if(mode==="on"){
+          el.textContent=(pushFail||pullFail||detectFail)
+            ? "Can't reach the website right now. Changes are kept in this browser and sent when it's back."
+            : "Saved to this website's database. Only people signed in to the site can see this list.";
+        }else{
+          el.textContent=tt("Every {one} run on this laptop is saved here automatically, including the one running now. It lives in this browser only, so download a backup after each event.");
+        }
+        offerMove();
+      }
+      // signing in on another tab, or coming back after the laptop slept
+      document.addEventListener("visibilitychange",()=>{ if(document.visibilityState!=="visible") return; if(mode==="on"){ push(); pull(); } else if(wpApi) detect(); });
+      return { detect, changed, remove, on:()=>mode==="on", keeps:()=>mode==="local"||mode==="on", refresh:showStatus };
+    })();
     function scheduleHistory(){ clearTimeout(histTimer); histTimer=setTimeout(flushHistory,800); }
     function currentRecord(){
       const L=list();
@@ -877,11 +1280,12 @@ window.MusicStore = {
     }
     function flushHistory(){
       clearTimeout(histTimer);
+      if(!Cloud.keeps()) return;   // still checking, or signed out on a site that keeps history for staff only
       const rec=currentRecord(); if(!rec){ renderHistory(); return; }
       const h=loadHistory(), i=h.findIndex(r=>r.id===rec.id);
       if(i>=0) rec.startedAt=Math.min(rec.startedAt,h[i].startedAt||rec.startedAt), h[i]=rec; else h.unshift(rec);
       h.sort((a,b)=>(b.startedAt||0)-(a.startedAt||0));
-      if(writeHistory(h)) renderHistory();
+      if(writeHistory(h,[rec.id])) renderHistory();
     }
     addEventListener("pagehide",flushHistory);
 
@@ -897,7 +1301,7 @@ window.MusicStore = {
         .concat(r.entries.map(n=>["Entrant","",n,"","",""]));
       return rows.map(x=>x.map(csvCell).join(",")).join("\r\n")+"\r\n";
     }
-    let openIds=new Set(), histPending=null;
+    let openIds=new Set();
     function renderHistory(){
       const h=loadHistory(), cur=topic+":"+round+":"+epoch, ul=$("histList");
       ul.querySelectorAll("details[open]").forEach(d=>openIds.add(d.dataset.id));
@@ -930,22 +1334,26 @@ window.MusicStore = {
         dl.onclick=()=>{ saveFile(slug(r.title)+"-"+new Date(r.startedAt||Date.now()).toISOString().slice(0,10)+".csv","﻿"+recordCsv(r),"text/csv;charset=utf-8"); };
         actions.append(dl);
         if(r.id!==cur){ const del=document.createElement("button"); del.className="link"; del.textContent="Delete";
-          del.onclick=()=>{ histPending=r.id; $("histConfirmText").textContent="Delete "+(r.title||"this raffle")+" from "+fmtWhen(r.startedAt)+"? This can't be undone unless you have a backup."; $("histConfirm").hidden=false; };
+          del.onclick=()=>ask(tt("Delete this {one}?"),(r.title||tt("This {one}"))+" from "+fmtWhen(r.startedAt)+" is removed for good"+(Cloud.on()?", for everyone signed in to the website":"")+". It can only come back from a backup file.",()=>deleteRecord(r.id),"Delete");
           actions.append(del); }
         body.append(wh,ol,eh,names,actions); d.append(s,body); li.append(d); ul.append(li);
       });
     }
-    $("histNo").onclick=()=>{ histPending=null; $("histConfirm").hidden=true; };
-    $("histYes").onclick=()=>{ const id=histPending; histPending=null; $("histConfirm").hidden=true;
-      if(!id) return; const h=loadHistory().filter(r=>r.id!==id); if(writeHistory(h)){ renderHistory(); $("histMsg").textContent="Raffle deleted from history."; } };
+    async function deleteRecord(id){
+      if(Cloud.on()){
+        try{ await Cloud.remove(id); }
+        catch(_){ $("histMsg").textContent="Couldn't delete it from the website. Check the connection and try again."; return; }
+      }
+      const h=loadHistory().filter(r=>r.id!==id); if(writeHistory(h)){ renderHistory(); $("histMsg").textContent=tt("{One} deleted from history."); }
+    }
     $("histCsv").onclick=()=>{
       const h=loadHistory(); if(!h.length) return;
-      const rows=[["Raffle date","Event","Entrants","Draw","Winner","Prize","Drawn at","Claimed"]];
+      const rows=[[tt("{One} date"),"Event","Entrants","Draw","Winner","Prize","Drawn at","Claimed"]];
       h.forEach(r=>{ const date=new Date(r.startedAt||r.updatedAt).toLocaleString();
         if(!r.winners.length) rows.push([date,r.title,r.entries.length,"","","","",""]);
         r.winners.forEach(w=>rows.push([date,r.title,r.entries.length,w.n,w.name,w.prize,w.at?new Date(w.at).toLocaleString():"",w.claimed?"Yes":"No"])); });
       saveFile("raffle-history-"+new Date().toISOString().slice(0,10)+".csv","﻿"+rows.map(x=>x.map(csvCell).join(",")).join("\r\n")+"\r\n","text/csv;charset=utf-8");
-      $("histMsg").textContent="Downloaded every raffle's winners as one CSV.";
+      $("histMsg").textContent=tt("Downloaded every {one}'s winners as one CSV.");
     };
     $("histBackup").onclick=()=>{
       flushHistory();
@@ -966,12 +1374,13 @@ window.MusicStore = {
         entries:(Array.isArray(r.entries)?r.entries:[]).slice(0,2000).map(clean).filter(Boolean),
         winners:(Array.isArray(r.winners)?r.winners:[]).slice(0,500).map((w,i)=>({n:Number.isInteger(w&&w.n)?w.n:i+1,name:clean(w&&w.name),prize:cleanN(w&&w.prize,60),at:+(w&&w.at)||0,claimed:!!(w&&w.claimed)}))
       }));
-      const h=loadHistory(), byId=new Map(h.map(r=>[r.id,r])); let added=0;
-      tidy.forEach(r=>{ const old=byId.get(r.id); if(!old){ byId.set(r.id,r); added++; } else if((r.updatedAt||0)>(old.updatedAt||0)) byId.set(r.id,r); });
+      const h=loadHistory(), byId=new Map(h.map(r=>[r.id,r])), changedIds=[]; let added=0;
+      tidy.forEach(r=>{ const old=byId.get(r.id); if(!old){ byId.set(r.id,r); added++; changedIds.push(r.id); } else if((r.updatedAt||0)>(old.updatedAt||0)){ byId.set(r.id,r); changedIds.push(r.id); } });
       const merged=[...byId.values()].sort((a,b)=>(b.startedAt||0)-(a.startedAt||0));
-      if(writeHistory(merged)){ renderHistory(); $("histMsg").textContent="Restored "+added+" raffle"+(added===1?"":"s")+" from the backup."+(tidy.length-added?" "+(tidy.length-added)+(tidy.length-added===1?" was":" were")+" already here.":""); }
+      if(writeHistory(merged,changedIds)){ renderHistory(); $("histMsg").textContent=tt("Restored "+added+" "+(added===1?"{one}":"{many}")+" from the backup.")+(tidy.length-added?" "+(tidy.length-added)+(tidy.length-added===1?" was":" were")+" already here.":""); }
     };
-    renderHistory();
+    renderHistory();   // the panel stays hidden until Cloud.detect() decides who may see it
+    Cloud.detect();
 
     render(); announce(); announceLogo();
     // the relay forgets messages after 12 hours; repeat the current state so late phones still get it
@@ -979,9 +1388,11 @@ window.MusicStore = {
   }
 
   /* ================= ATTENDEE ================= */
-  function attendee(topic){
-    $("joinView").hidden=false; $("hostTopActions").hidden=true; $("eyebrow").textContent="Live raffle";
-    let device=store.get("raffle.device",null); if(!device){ device="d-"+rid(14); store.set("raffle.device",device); }
+  function attendee(topic,pub){
+    $("joinView").hidden=false;
+    let device=store.get("raffle.device",null); if(!/^d-[a-z0-9]{14}$/.test(device||"")){ device="d-"+rid(14); store.set("raffle.device",device); }
+    // this phone's tag for this raffle: winners are announced by tag, so device ids never go public
+    let myTag=store.get("raffle."+topic+".tag",""); if(!/^[a-z0-9]{16}$/.test(myTag)){ myTag=rid(16); store.set("raffle."+topic+".tag",myTag); }
     /* "me" is {name, r}: the name this phone entered and the round it entered in.
        Older pages saved a bare name; that counts as the current round. */
     const meKey="raffle."+topic+".me";
@@ -1003,7 +1414,7 @@ window.MusicStore = {
       $("eventTitle").textContent=state.title; $("joinTitle").textContent=state.title; document.title=state.title;
       if(myName && !editing){ $("joinForm").hidden=true; $("joined").hidden=false; $("myName").textContent=myName; }
       else { $("joinForm").hidden=false; $("joined").hidden=true; }
-      const last=state.winners[state.winners.length-1], mine=!!last && last.id===device;
+      const last=state.winners[state.winners.length-1], mine=!!last && last.w===myTag;
       if(last){ $("lastWin").hidden=false; $("lastWin").className = mine ? "notice you-won" : "notice"; $("lastWin").textContent = mine ? "You won!"+(last.prize?" "+cleanN(last.prize,60):"") : "Latest winner: "+clean(last.name); }
       else $("lastWin").hidden=true;
       const my=Object.values(wins.list).sort((a,b)=>a.n-b.n);
@@ -1028,7 +1439,7 @@ window.MusicStore = {
     let seen=0, live=false, armed=false;
     function onNewWinner(w, confettiOn){
       const lw=$("lastWin");
-      if(w.id===device){
+      if(w.w===myTag){
         if(confettiOn!==false) celebrate(true);
         Sound.fanfare();
         try{ navigator.vibrate && navigator.vibrate([250,120,250,120,600]); }catch(_){}
@@ -1038,7 +1449,12 @@ window.MusicStore = {
       }
       lw.classList.remove("flash"); void lw.offsetWidth; lw.classList.add("flash");
     }
-    listen(topic+"-w",b=>{
+    /* Only messages signed with this raffle's key count, and never one older than the newest seen:
+       anyone can post to the relay, so this stops fake "You won!" notices and fake claim emails. */
+    const newest={state:0,logo:0};
+    listen(topic+"-w",async raw=>{
+      const b=await verifyMsg(pub.sig,raw); if(!b) return;
+      if((b.k!=="state"&&b.k!=="logo") || b.ts<=newest[b.k]) return; newest[b.k]=b.ts;
       if(b.k==="logo"){
         const d=typeof b.data==="string"?b.data:"";
         const ok=/^data:image\/(webp|png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(d) && d.length<6000;
@@ -1050,8 +1466,9 @@ window.MusicStore = {
       const ws=Array.isArray(b.winners)?b.winners.slice(-200):[];
       const total=Number.isInteger(b.total)?b.total:ws.length;
       state={title:cleanN(b.title,60)||"Hall Raffle",winners:ws,total,email:typeof b.email==="string"?b.email:""};
+      if(typeof b.term==="string" && cleanTerm(b.term)!==term) setTerm(b.term);
       if(typeof b.epoch==="string" && b.epoch!==wins.epoch) wins={epoch:b.epoch,list:{}};
-      ws.forEach((w,i)=>{ if(w && w.id===device){ const n=Number.isInteger(w.n)?w.n:i+1; wins.list[n]={n,prize:cleanN(w.prize,60)}; } });
+      ws.forEach((w,i)=>{ if(w && w.w===myTag){ const n=Number.isInteger(w.n)?w.n:i+1; wins.list[n]={n,prize:cleanN(w.prize,60)}; } });
       store.set("raffle."+topic+".wins",wins);
       render();
       const n=total;
@@ -1082,9 +1499,9 @@ window.MusicStore = {
       const name=clean($("nameInput").value);
       if(!name){ $("joinErr").textContent="Type your name first."; $("joinErr").hidden=false; return; }
       const r=live&&round;
-      if(!r){ $("joinErr").textContent="Still connecting to the raffle. Try again in a few seconds."; $("joinErr").hidden=false; return; }
+      if(!r){ $("joinErr").textContent=tt("Still connecting to the {one}. Try again in a few seconds."); $("joinErr").hidden=false; return; }
       $("joinBtn").disabled=true; $("joinBtn").textContent="Sending…";
-      try{ await post(topic,{k:"entry",d:device,n:name,r,h:await codeHash(topic,myCode)}); myName=name; me={name,r}; editing=false; store.set(meKey,me); $("resetNote").hidden=true; render(); }
+      try{ await post(topic,await sealEntry(pub.enc,topic,{d:device,n:name,r,h:await codeHash(topic,myCode),w:myTag})); myName=name; me={name,r}; editing=false; store.set(meKey,me); $("resetNote").hidden=true; render(); }
       catch(e){ $("joinErr").textContent="Couldn't send your entry. Check your connection and try again."; $("joinErr").hidden=false; }
       $("joinBtn").disabled=false; $("joinBtn").textContent="Enter the draw";
     });
